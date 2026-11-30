@@ -1,4 +1,5 @@
 require 'inferno_suite_generator/core/ig_demodata'
+require 'inferno_suite_generator/core/group_metadata'
 <% test_file_list.each do |file_name| %>require_relative '<%= file_name %>'
 <% end %>
 module <%= suite_module_name %>
