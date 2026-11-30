@@ -4,8 +4,9 @@ module InfernoSuiteGenerator
   class Generator
     module Naming
       class << self
+        # Registered by IGMetadataExtractor from the IG being generated.
         def resources_with_multiple_profiles
-          %w[Condition DiagnosticReport Observation]
+          Registry.get(:resources_with_multiple_profiles) || []
         end
 
         def resource_has_multiple_profiles?(resource)

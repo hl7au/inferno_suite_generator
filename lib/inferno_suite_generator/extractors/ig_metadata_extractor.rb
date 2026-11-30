@@ -23,12 +23,21 @@ module InfernoSuiteGenerator
       end
 
       def add_groups_metadata
-        metadata.groups = resources_in_capability_statement.flat_map(&method(:extract_metadata_for_cs_resource)).compact
+        cs_resources = resources_in_capability_statement
+        register_resources_with_multiple_profiles(cs_resources)
+        metadata.groups = cs_resources.flat_map(&method(:extract_metadata_for_cs_resource)).compact
         metadata.groups = reorder_groups(metadata.groups)
         metadata.postprocess_groups(ig_resources)
       end
 
       private
+
+      def register_resources_with_multiple_profiles(cs_resources)
+        types = cs_resources.group_by(&:type).select do |_, resources|
+          resources.flat_map { |resource| extract_resource_profiles(resource) }.uniq.size > 1
+        end
+        Registry.register(:resources_with_multiple_profiles, types.keys)
+      end
 
       def reorder_groups(groups)
         order = config_keeper.groups_order
