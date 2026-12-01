@@ -4,7 +4,6 @@ require_relative "test_helper"
 require_relative "../rakelib/config_schema_readme"
 
 module InfernoSuiteGenerator
-  # Criterion 8: the README key reference is generated from the schema and kept in sync.
   class ConfigSchemaReadmeTest < Minitest::Test
     README = File.expand_path("../README.md", __dir__)
 

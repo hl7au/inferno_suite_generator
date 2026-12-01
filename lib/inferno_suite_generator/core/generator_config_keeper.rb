@@ -102,7 +102,6 @@ module InfernoSuiteGenerator
         raise ArgumentError, "Invalid configuration:\n#{errors.join("\n")}" if errors.any?
       end
 
-      # Single files may be partial; only the merged config must name the IG and the suite.
       def merged_config_schema
         JSON.parse(File.read(CONFIG_SCHEMA_PATH)).tap do |schema|
           schema["required"] = %w[ig suite configs]

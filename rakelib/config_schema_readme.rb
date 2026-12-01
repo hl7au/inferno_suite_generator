@@ -23,7 +23,6 @@ module ConfigSchemaReadme
     readme.sub(MARKERS) { "#{::Regexp.last_match(1)}#{render}#{::Regexp.last_match(3)}" }
   end
 
-  # One list item per key, then an example and the keys nested under it, one level deeper.
   def entry(item, indent)
     key, node, flag = item
     node = resolve(node)
@@ -35,7 +34,6 @@ module ConfigSchemaReadme
     ].compact
   end
 
-  # Properties of an object, or of the objects an array holds.
   def children(node)
     node = resolve(node["items"]) while node["type"] == "array"
     patterns = (node["patternProperties"] || {}).map { |pattern, child| ["keys matching `#{pattern}`", child, nil] }
@@ -47,7 +45,6 @@ module ConfigSchemaReadme
     (node["properties"] || {}).map { |key, child| [key, child, ("required" if required.include?(key))] }
   end
 
-  # Map entries are listed once, keyed by the title of their key; the key's description follows the value's.
   def map_entry(node)
     value = node["additionalProperties"]
     return [] unless value.is_a?(Hash)
@@ -71,7 +68,6 @@ module ConfigSchemaReadme
     ].compact.join(", ")
   end
 
-  # Arrays and oneOf show the values their items or options allow.
   def enum_of(node)
     node = resolve(node)
     node["enum"] || [node["items"], *node["oneOf"]].compact.filter_map { |child| enum_of(child) }.first
@@ -85,7 +81,6 @@ module ConfigSchemaReadme
     node["oneOf"]&.map { |option| type_label(option) }&.join(" or ") || type || "any"
   end
 
-  # The referring node's own keywords (title, description, default) win over the referenced ones.
   def resolve(node)
     ref = node["$ref"]
     return node unless ref
@@ -97,7 +92,6 @@ module ConfigSchemaReadme
     "`#{JSON.generate(value)}`"
   end
 
-  # GitHub would read <profile URL> as an HTML tag and drop it.
   def escape(text)
     text.gsub("<", "\\<")
   end

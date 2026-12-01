@@ -6,7 +6,6 @@ require "json_schemer"
 require "rubygems"
 
 module InfernoSuiteGenerator
-  # Loads the config schema and builds configs scoped to one profile or resource type.
   module ConfigSchemaHelpers
     ROOT = File.expand_path("..", __dir__)
     PROFILE = "http://example.org/StructureDefinition/p"
@@ -50,7 +49,6 @@ module InfernoSuiteGenerator
     end
   end
 
-  # Criteria 1, 3 and 5: the schema file itself.
   class ConfigSchemaFileTest < Minitest::Test
     include ConfigSchemaHelpers
 
@@ -101,7 +99,6 @@ module InfernoSuiteGenerator
     end
   end
 
-  # Criteria 2, 3 and 4: what one config file may contain.
   class ConfigSchemaRulesTest < Minitest::Test
     include ConfigSchemaHelpers
 
@@ -217,7 +214,6 @@ module InfernoSuiteGenerator
     end
   end
 
-  # Criteria 4, 6 and 7: GeneratorConfigKeeper validates the merged config.
   class ConfigKeeperValidationTest < Minitest::Test
     include ConfigSchemaHelpers
     include GeneratorFixtures
