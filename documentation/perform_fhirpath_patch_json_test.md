@@ -42,7 +42,7 @@ The method reads no generator config keys. Its inputs come from three configurab
 | 2 | Patch bodies extracted from the IG | demodata.yml, key patch_body_list, sub-key :FHIRPATHPatchJson | PATCH entries of the IG's Bundles, written by extract_demodata |
 | 3 | Resource IDs extracted from the IG | demodata.yml, key resource_ids | IDs of the IG's example resources, written by extract_demodata |
 
-The [README key reference](../README.md#key-reference) describes each config key.
+None of these are generator config keys; the [README key reference](../README.md#key-reference) describes those.
 
 The output is the test result. Internally the method builds:
 

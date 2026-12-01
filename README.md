@@ -123,7 +123,7 @@ At a high level, a config file contains:
 }
 ```
 
-Every key is optional in a single file, because override files are partial. The generator validates the **merged** config against the schema and also requires `ig.id`, `ig.version`, `suite.title` and `configs`. Unknown keys, wrong types and values outside an enum fail generation with an `ArgumentError` that lists every error with its JSON pointer. Enums are case-sensitive. `null` is rejected wherever the schema names a type; only free-form values (other constants, `create_resource_overrides`, `filter_set` and slice values) accept it. A `null` in a later file never reaches validation, because the merge drops it.
+Every key is optional in a single file, because override files are partial. The generator validates the **merged** config against the schema and also requires `ig.id`, `ig.version`, `suite.title` and `configs`. Unknown keys, wrong types and values outside an enum fail generation with an `ArgumentError` that lists every error with its JSON pointer. Enums are case-sensitive. `null` is rejected wherever the schema names a type; only free-form values (other constants, `create_resource_overrides`, `filter_set` and slice values) accept it. A `null` over a value an earlier file set never reaches validation, because the merge drops it.
 
 Module names and paths are derived from `suite.title`. `suite_module_name`, `module_name_prefix` and `test_id_prefix` are not config keys, and the schema rejects them.
 
