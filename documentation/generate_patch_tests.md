@@ -32,6 +32,8 @@ generate_patch_tests writes one Inferno test file per group whose CapabilityStat
 
 The inputs come from four configurable places:
 
+The [README key reference](../README.md#key-reference) describes each config key.
+
 | # | Source | Config key | Default |
 |---|--------|------------|---------|
 | 1 | Skip flag for a profile | configs.profiles.PROFILE_URL.skip_generation or configs.profiles.PROFILE_URL.skip | nil (not skipped) |

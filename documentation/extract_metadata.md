@@ -34,6 +34,8 @@ extract_metadata turns the IGResources index built by load_ig_package into one I
 
 The inputs come from eight configurable places:
 
+The [README key reference](../README.md#key-reference) describes each config key.
+
 | # | Source | Config key | Default |
 |---|--------|------------|---------|
 | 1 | IG version, used for ig_version and the output folder | ig.version | [] |

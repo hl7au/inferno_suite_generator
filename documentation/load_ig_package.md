@@ -22,6 +22,8 @@ load_ig_package reads every FHIR artifact. It parses them into fhir_models objec
 
 The inputs come from two configurable places:
 
+The [README key reference](../README.md#key-reference) describes each config key.
+
 | # | Source | Config key | Default |
 |---|--------|------------|---------|
 | 1 | An NPM package archive (.tgz / .tar.gz) | ig.package_archive_path | none (skipped) |

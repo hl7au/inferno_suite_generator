@@ -10,7 +10,7 @@ require_relative "config/constants"
 require_relative "config/utils"
 
 module InfernoSuiteGenerator
-  CONFIG_SCHEMA_PATH = File.expand_path("../../../schema/config.schema.json", __dir__)
+  CONFIG_SCHEMA_PATH = File.expand_path("../../../schema/config.schema.json", File.dirname(__FILE__))
 
   class Generator
     # Manages configuration for the InfernoSuiteGenerator
@@ -95,16 +95,20 @@ module InfernoSuiteGenerator
         @config = config_hash
       end
 
-      # Single files may be partial; only the merged config must name the IG and the suite.
       def validate_config
-        schema = JSON.parse(File.read(CONFIG_SCHEMA_PATH))
-        schema["required"] = %w[ig suite configs]
-        schema["properties"]["ig"]["required"] = %w[id version]
-        schema["properties"]["suite"]["required"] = %w[title]
-        errors = JSONSchemer.schema(schema).validate(@config).map do |error|
+        errors = JSONSchemer.schema(merged_config_schema).validate(@config).map do |error|
           "- #{error["data_pointer"].empty? ? "(root)" : error["data_pointer"]}: #{error["error"]}"
         end
         raise ArgumentError, "Invalid configuration:\n#{errors.join("\n")}" if errors.any?
+      end
+
+      # Single files may be partial; only the merged config must name the IG and the suite.
+      def merged_config_schema
+        JSON.parse(File.read(CONFIG_SCHEMA_PATH)).tap do |schema|
+          schema["required"] = %w[ig suite configs]
+          schema["properties"]["ig"]["required"] = %w[id version]
+          schema["properties"]["suite"]["required"] = %w[title]
+        end
       end
     end
   end

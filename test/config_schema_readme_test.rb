@@ -19,7 +19,7 @@ module InfernoSuiteGenerator
       assert_includes rendered, "- **ig** (object): "
       assert_match(/^  - \*\*snomed_edition\*\* \(string, default: `"au"`\): .+\n    - Example: `"au"`$/, rendered)
       assert_match(/^      - \*\*first_class_profile\*\* \(string, one of: `"read"`, `"search"`\): /, rendered)
-      assert_match(/^    - \*\*<profile URL>\*\* \(object\): /, rendered)
+      assert_match(/^    - \*\*\\<profile URL>\*\* \(object\): /, rendered)
     end
 
     def test_check_fails_when_the_readme_drifts

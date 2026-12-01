@@ -501,6 +501,7 @@
           "type": {
             "title": "Type",
             "description": "Always include.",
+            "type": "string",
             "const": "include"
           },
           "names": {
@@ -675,6 +676,8 @@
       "type": "object",
       "propertyNames": { "title": "search param id", "description": "SearchParameter id for default_values, search parameter name for expectation_change.", "type": "string" },
       "additionalProperties": {
+        "title": "Options for one search parameter",
+        "description": "Options for one search parameter.",
         "type": "object",
         "additionalProperties": false,
         "properties": {
@@ -689,6 +692,8 @@
       "type": "object",
       "propertyNames": { "title": "search param id", "description": "SearchParameter id, or the search parameter name for expectation_change.", "type": "string" },
       "additionalProperties": {
+        "title": "Options for one search parameter",
+        "description": "Options for one search parameter.",
         "type": "object",
         "additionalProperties": false,
         "properties": {

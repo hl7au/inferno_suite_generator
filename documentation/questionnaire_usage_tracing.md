@@ -16,6 +16,8 @@ Tracing is off by default. A kit turns it on in the generator config:
 }
 ```
 
+The [README key reference](../README.md#key-reference) describes this flag and every other config key.
+
 With the flag off, or with no `Questionnaire` in the IG, the generated suite is unchanged.
 
 ## The idea in one example
