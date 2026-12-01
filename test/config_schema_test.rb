@@ -50,7 +50,7 @@ module InfernoSuiteGenerator
     end
 
     def resolve(node)
-      node.key?("$ref") ? schema.dig("$defs", node["$ref"].delete_prefix("#/$defs/")).merge(node) : node
+      node.key?("$ref") ? schema.dig(*node["$ref"].delete_prefix("#/").split("/")).merge(node) : node
     end
 
     # Criterion 1
