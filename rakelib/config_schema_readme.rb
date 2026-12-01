@@ -15,10 +15,11 @@ module ConfigSchemaReadme
   end
 
   def section(readme)
-    readme[MARKERS, 2]
+    readme[MARKERS, 2] || raise(ArgumentError, "README.md has no config-schema start and end markers")
   end
 
   def replace(readme)
+    section(readme)
     readme.sub(MARKERS) { "#{::Regexp.last_match(1)}#{render}#{::Regexp.last_match(3)}" }
   end
 
@@ -46,10 +47,17 @@ module ConfigSchemaReadme
     (node["properties"] || {}).map { |key, child| [key, child, ("required" if required.include?(key))] }
   end
 
-  # Map entries are listed once, keyed by the title of their key.
+  # Map entries are listed once, keyed by the title of their key; the key's description follows the value's.
   def map_entry(node)
     value = node["additionalProperties"]
-    value.is_a?(Hash) ? [[escape("<#{node.dig("propertyNames", "title")}>"), value, nil]] : []
+    return [] unless value.is_a?(Hash)
+
+    key = node["propertyNames"]
+    [[escape("<#{key["title"]}>"), with_key_note(resolve(value), key), nil]]
+  end
+
+  def with_key_note(value, key)
+    value.merge("description" => "#{value["description"]} Key: #{key["description"]}")
   end
 
   def summary(node, flag)
@@ -63,10 +71,10 @@ module ConfigSchemaReadme
     ].compact.join(", ")
   end
 
-  # An array of enum values shows the values its items allow.
+  # Arrays and oneOf show the values their items or options allow.
   def enum_of(node)
-    items = node["items"]
-    node["enum"] || (items && resolve(items)["enum"])
+    node = resolve(node)
+    node["enum"] || [node["items"], *node["oneOf"]].compact.filter_map { |child| enum_of(child) }.first
   end
 
   def type_label(node)

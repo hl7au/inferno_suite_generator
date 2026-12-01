@@ -108,6 +108,7 @@ module InfernoSuiteGenerator
           schema["required"] = %w[ig suite configs]
           schema["properties"]["ig"]["required"] = %w[id version]
           schema["properties"]["suite"]["required"] = %w[title]
+          schema["$defs"]["expectation_change"]["required"] = %w[from to]
         end
       end
     end

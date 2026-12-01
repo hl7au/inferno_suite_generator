@@ -44,7 +44,7 @@
         },
         "cs_profile_url": {
           "title": "CapabilityStatement URL",
-          "description": "Canonical URL of the CapabilityStatement that defines the server's resources and searches. Other CapabilityStatements in the loaded files are ignored.",
+          "description": "Canonical URL of the CapabilityStatement that defines the server's resources and searches. Other CapabilityStatements in Bundle files are skipped. The package archive is not filtered: the first CapabilityStatement with a server rest entry is used.",
           "type": "string",
           "examples": ["http://hl7.org.au/fhir/core/CapabilityStatement/au-core-responder"]
         },
@@ -350,9 +350,8 @@
         },
         "from": {
           "title": "Current severities",
-          "description": "The rule applies only when the message has one of these severities. All severities when absent.",
-          "type": "array",
-          "items": { "$ref": "#/$defs/severity" },
+          "description": "The rule applies only when the message has one of these severities, given as one value or a list. All severities when absent.",
+          "oneOf": [{ "$ref": "#/$defs/severity" }, { "type": "array", "items": { "$ref": "#/$defs/severity" } }],
           "examples": [["error"]]
         },
         "location": {
@@ -419,7 +418,7 @@
     },
     "first_class_profile": {
       "title": "First-class profile",
-      "description": "Test the profile from IDs the tester enters (read_ids constants give the default). read adds a read test; search makes _id the first search.",
+      "description": "Test the profile from IDs the tester enters; read_ids constants give the default. read gives the read test an IDs input; search gives the _id search test one. Either value makes _id the first search.",
       "type": "string",
       "enum": ["read", "search"]
     },
@@ -525,7 +524,7 @@
           "paths": {
             "$ref": "#/$defs/string_list",
             "title": "Reference paths",
-            "description": "Element paths that hold the references to the included resources.",
+            "description": "Only the first item is read: the top-level element of the resource that holds the reference to the included resource.",
             "examples": [["medicationReference"]]
           }
         }
@@ -638,14 +637,14 @@
     },
     "default_values": {
       "title": "Default values",
-      "description": "Values the search uses instead of values from earlier results: a list, or the name of a constant that holds one.",
+      "description": "Values for the search definition, replacing values taken from the profile: a list, or the name of a constant that holds one. Used where a search does not take values from resources found earlier, such as fixed-value, multiple OR and status searches.",
       "oneOf": [{ "$ref": "#/$defs/string_list" }, { "type": "string" }],
       "default": [],
       "examples": ["search_default_values.datetime"]
     },
     "expectation_change": {
       "title": "Expectation change",
-      "description": "Changes the CapabilityStatement expectation of the search. Keyed by the search parameter name.",
+      "description": "Changes the expectation of the search whose first parameter has this name, but only when the IG gives it the from expectation. The merged config must set both from and to.",
       "type": "object",
       "additionalProperties": false,
       "properties": {

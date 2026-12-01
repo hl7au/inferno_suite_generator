@@ -86,9 +86,11 @@ module InfernoSuiteGenerator
 
     def test_every_object_closes_its_properties
       each_subschema(schema) do |node|
-        next unless resolve(node)["type"] == "object"
+        node = resolve(node)
+        next unless node["type"] == "object"
 
-        assert resolve(node).key?("additionalProperties"), "object without additionalProperties: #{node}"
+        closed = node["additionalProperties"] == false
+        assert closed || node.key?("propertyNames"), "object neither closed nor a map: #{node}"
       end
     end
 
@@ -173,6 +175,13 @@ module InfernoSuiteGenerator
                    error_pointers({ "suite" => { "validation_message_overrides" => [rule] } })
     end
 
+    def test_override_from_takes_one_severity_or_a_list
+      rules = [{ "pattern" => "x", "to" => "info", "from" => "error" },
+               { "pattern" => "x", "to" => "info", "from" => %w[error warning] }]
+
+      assert_empty error_pointers({ "suite" => { "validation_message_overrides" => rules } })
+    end
+
     def test_profile_search_param_accepts_only_keys_that_work_at_profile_level
       assert_empty error_pointers(profile_config(search_param("date", PROFILE_LEVEL)))
       assert_empty error_pointers(resource_config(search_param("date", PROFILE_LEVEL.merge(BROKEN_AT_PROFILE_LEVEL))))
@@ -219,6 +228,13 @@ module InfernoSuiteGenerator
       %w[id version].each { |key| assert_match(%r{^- /ig: .*#{key}}, error.message) }
       assert_match(%r{^- /suite: .*title}, error.message)
       assert_match(/^- \(root\): .*configs/, error.message)
+    end
+
+    def test_merged_expectation_change_needs_from_and_to
+      change = resource_config(search_param("patient", { "expectation_change" => { "from" => "SHALL" } }))
+      error = assert_raises(ArgumentError) { keeper_for(default_config.merge("configs" => change["configs"])) }
+
+      assert_match(%r{^- /configs/resources/Patient/search_param/patient/expectation_change: .*to}, error.message)
     end
 
     def test_keeper_lists_every_error_with_its_pointer

@@ -123,7 +123,7 @@ At a high level, a config file contains:
 }
 ```
 
-Every key is optional in a single file, because override files are partial. The generator validates the **merged** config against the schema and also requires `ig.id`, `ig.version`, `suite.title` and `configs`. Unknown keys, wrong types and values outside an enum fail generation with an `ArgumentError` that lists every error with its JSON pointer. Enums are case-sensitive, and `null` is not a valid value anywhere.
+Every key is optional in a single file, because override files are partial. The generator validates the **merged** config against the schema and also requires `ig.id`, `ig.version`, `suite.title` and `configs`. Unknown keys, wrong types and values outside an enum fail generation with an `ArgumentError` that lists every error with its JSON pointer. Enums are case-sensitive. `null` is rejected wherever the schema names a type; only free-form values (other constants, `create_resource_overrides`, `filter_set` and slice values) accept it. A `null` in a later file never reaches validation, because the merge drops it.
 
 Module names and paths are derived from `suite.title`. `suite_module_name`, `module_name_prefix` and `test_id_prefix` are not config keys, and the schema rejects them.
 
@@ -147,7 +147,7 @@ Generated from the schema by `rake schema:readme`; do not edit it by hand.
     - Example: `"AU Core Implementation Guide"`
   - **link** (string): URL of the IG documentation, linked from the suite description.
     - Example: `"https://hl7.org.au/fhir/core/2.0.0-draft/index.html"`
-  - **cs_profile_url** (string): Canonical URL of the CapabilityStatement that defines the server's resources and searches. Other CapabilityStatements in the loaded files are ignored.
+  - **cs_profile_url** (string): Canonical URL of the CapabilityStatement that defines the server's resources and searches. Other CapabilityStatements in Bundle files are skipped. The package archive is not filtered: the first CapabilityStatement with a server rest entry is used.
     - Example: `"http://hl7.org.au/fhir/core/CapabilityStatement/au-core-responder"`
   - **cs_version_specific_url** (string): Web page of the CapabilityStatement, linked from the descriptions of generated tests and groups.
     - Example: `"https://hl7.org.au/fhir/core/2.0.0-draft/CapabilityStatement-au-core-responder.html"`
@@ -192,7 +192,7 @@ Generated from the schema by `rake schema:readme`; do not edit it by hand.
     - **pattern** (string, required): Regex matched against the full message, including the ResourceType/id: location: prefix.
       - Example: `"was not found in the value set 'MimeType'"`
     - **to** (string, required, one of: `"error"`, `"warning"`, `"info"`): Severity the message gets.
-    - **from** (array of string, one of: `"error"`, `"warning"`, `"info"`): The rule applies only when the message has one of these severities. All severities when absent.
+    - **from** (string or array of string, one of: `"error"`, `"warning"`, `"info"`): The rule applies only when the message has one of these severities, given as one value or a list. All severities when absent.
       - Example: `["error"]`
     - **location** (string): Regex matched against the issue location, a FHIRPath expression. Any location when absent.
       - Example: `"^Bundle\\.entry"`
@@ -209,7 +209,7 @@ Generated from the schema by `rake schema:readme`; do not edit it by hand.
     - Example: `"baratz-toni, irvine-ronny-lawrence"`
   - **keys matching `^patch_ids\.[a-z][a-z0-9_]*$`** (string): Default of the resource ID input of patch tests. The key ends with the resource type in snake case, for example patch_ids.patient.
     - Example: `"baratz-toni"`
-  - **\<constant name>** (any): Any value, for example search default values or comparators referred to by name from search_param options.
+  - **\<constant name>** (any): Any value, for example search default values or comparators referred to by name from search_param options. Key: Any name. Dots are part of the name, not nesting.
 - **configs** (object): Options for the whole IG, per profile and per resource type. Required in the merged config.
   - **generic** (object): Options for the whole IG.
     - **expectation** (array of string, one of: `"SHALL"`, `"SHOULD"`, `"MAY"`, `"SHOULD-NOT"`, default: `[]`): CapabilityStatement expectations whose searches get tests. Searches with other expectations are skipped. Leaving it empty means no search tests are generated.
@@ -227,18 +227,18 @@ Generated from the schema by `rake schema:readme`; do not edit it by hand.
     - **questionnaire_usage_tracing** (boolean, default: `false`): Trace which SDC questionnaires in the IG use each profile, and add a Used in questionnaires section to the group and to the tests that make the same requests. See documentation/questionnaire_usage_tracing.md.
     - **rewrite_profile_url** (object, default: `{}`): Replaces a reference's target profile URL before reference resolution tests validate the resolved resource, for example to pin a version.
       - Example: `{"http://hl7.org.au/fhir/core/StructureDefinition/au-core-patient":"http://hl7.org.au/fhir/core/StructureDefinition/au-core-patient|1.1.0-preview"}`
-      - **\<profile URL>** (string): Profile canonical to validate against instead.
+      - **\<profile URL>** (string): Profile canonical to validate against instead. Key: Target profile URL as the IG states it.
   - **profiles** (object): Options per profile. A profile's value wins over the value for its resource type.
-    - **\<profile URL>** (object): Options for one profile.
+    - **\<profile URL>** (object): Options for one profile. Key: Canonical URL of the profile, without a version.
       - **skip** (boolean, default: `false`): Leave the profile out completely: no metadata, groups or tests.
       - **skip_generation** (boolean, default: `false`): Extract metadata for the profile but generate no group or tests for it.
-      - **first_class_profile** (string, one of: `"read"`, `"search"`): Test the profile from IDs the tester enters (read_ids constants give the default). read adds a read test; search makes _id the first search.
+      - **first_class_profile** (string, one of: `"read"`, `"search"`): Test the profile from IDs the tester enters; read_ids constants give the default. read gives the read test an IDs input; search gives the _id search test one. Either value makes _id the first search.
       - **forced_initial_search** (array of string, default: `[]`): Search parameter names of the search that runs first and finds the resources later tests use. When empty, the first search is patient. Ignored for a first-class profile, whose first search is _id.
         - Example: `["patient","category"]`
       - **keep_all_search_results** (boolean, default: `false`): Keep the resources of every search for later tests, not only those of the first search.
       - **override_executor** (object, default: `{}`): Replace the method that runs a search test.
         - **search** (object): Method per search, keyed by the name of its first search parameter.
-          - **\<search param name>** (string, default: `"run_search_test"`): Name of a method of the search test module.
+          - **\<search param name>** (string, default: `"run_search_test"`): Name of a method of the search test module. Key: Name of the search's first search parameter.
             - Example: `"run_search_test_with_system"`
       - **register_extractors** (array of object, default: `[]`): Extractors that replace built-in metadata extraction for the profile.
         - **path_to_extractor** (string, required): Ruby file that defines the extractor, relative to the current directory.
@@ -254,13 +254,13 @@ Generated from the schema by `rake schema:readme`; do not edit it by hand.
           - Example: `"medication"`
         - **target_resource** (string, required): Resource type the _include returns.
           - Example: `"Medication"`
-        - **paths** (array of string, required): Element paths that hold the references to the included resources.
+        - **paths** (array of string, required): Only the first item is read: the top-level element of the resource that holds the reference to the included resource.
           - Example: `["medicationReference"]`
       - **search_param** (object): Options per search parameter. comparators, multiple_or_expectation and multiple_and_expectation are only read for resource types.
-        - **\<search param id>** (object): Options for one search parameter.
-          - **default_values** (array of string or string, default: `[]`): Values the search uses instead of values from earlier results: a list, or the name of a constant that holds one.
+        - **\<search param id>** (object): Options for one search parameter. Key: SearchParameter id for default_values, search parameter name for expectation_change.
+          - **default_values** (array of string or string, default: `[]`): Values for the search definition, replacing values taken from the profile: a list, or the name of a constant that holds one. Used where a search does not take values from resources found earlier, such as fixed-value, multiple OR and status searches.
             - Example: `"search_default_values.datetime"`
-          - **expectation_change** (object): Changes the CapabilityStatement expectation of the search. Keyed by the search parameter name.
+          - **expectation_change** (object): Changes the expectation of the search whose first parameter has this name, but only when the IG gives it the from expectation. The merged config must set both from and to.
             - **from** (string, one of: `"SHALL"`, `"SHOULD"`, `"MAY"`, `"SHOULD-NOT"`): Expectation the IG gives.
             - **to** (string, one of: `"SHALL"`, `"SHOULD"`, `"MAY"`, `"SHOULD-NOT"`): Expectation to use instead.
       - **search_multiple_or_and_by_target_resource** (array of string, default: `[]`): Search parameter names of the search whose multiple OR and AND tests use values from the referenced resources. Must equal the search's names exactly.
@@ -271,7 +271,7 @@ Generated from the schema by `rake schema:readme`; do not edit it by hand.
         - Example: `["code"]`
       - **create_resource_overrides** (object, default: `{}`): Values set on the resource body before a create request is sent. ${Time.now} and ${DateTime.now} are replaced when the test runs.
         - Example: `{"dateAsserted":"${Time.now}"}`
-        - **\<element path>** (any): Any JSON value.
+        - **\<element path>** (any): Any JSON value. Key: Path of the element to set.
       - **resources_to_create_filter** (string): FHIRPath expression. Create and update tests only use example resources for which it returns a result.
         - Example: `"MedicationStatement.medicationCodeableConcept.exists()"`
       - **filter_set** (array of array of object, default: `[]`): The validation test only validates resources that match one of the lists. A resource matches a list when every FHIRPath expression in it returns the given value as its first result.
@@ -293,16 +293,16 @@ Generated from the schema by `rake schema:readme`; do not edit it by hand.
           - **value** (any, required): A value or a list of values.
             - Example: `"8480-6"`
   - **resources** (object): Options for every profile of a resource type. Used when the profile does not set the option.
-    - **\<resource type>** (object): Options for every profile of one resource type.
+    - **\<resource type>** (object): Options for every profile of one resource type. Key: FHIR resource type.
       - **skip** (boolean, default: `false`): Leave the profile out completely: no metadata, groups or tests.
       - **skip_generation** (boolean, default: `false`): Extract metadata for the profile but generate no group or tests for it.
-      - **first_class_profile** (string, one of: `"read"`, `"search"`): Test the profile from IDs the tester enters (read_ids constants give the default). read adds a read test; search makes _id the first search.
+      - **first_class_profile** (string, one of: `"read"`, `"search"`): Test the profile from IDs the tester enters; read_ids constants give the default. read gives the read test an IDs input; search gives the _id search test one. Either value makes _id the first search.
       - **forced_initial_search** (array of string, default: `[]`): Search parameter names of the search that runs first and finds the resources later tests use. When empty, the first search is patient. Ignored for a first-class profile, whose first search is _id.
         - Example: `["patient","category"]`
       - **keep_all_search_results** (boolean, default: `false`): Keep the resources of every search for later tests, not only those of the first search.
       - **override_executor** (object, default: `{}`): Replace the method that runs a search test.
         - **search** (object): Method per search, keyed by the name of its first search parameter.
-          - **\<search param name>** (string, default: `"run_search_test"`): Name of a method of the search test module.
+          - **\<search param name>** (string, default: `"run_search_test"`): Name of a method of the search test module. Key: Name of the search's first search parameter.
             - Example: `"run_search_test_with_system"`
       - **register_extractors** (array of object, default: `[]`): Extractors that replace built-in metadata extraction for the profile.
         - **path_to_extractor** (string, required): Ruby file that defines the extractor, relative to the current directory.
@@ -318,13 +318,13 @@ Generated from the schema by `rake schema:readme`; do not edit it by hand.
           - Example: `"medication"`
         - **target_resource** (string, required): Resource type the _include returns.
           - Example: `"Medication"`
-        - **paths** (array of string, required): Element paths that hold the references to the included resources.
+        - **paths** (array of string, required): Only the first item is read: the top-level element of the resource that holds the reference to the included resource.
           - Example: `["medicationReference"]`
       - **search_param** (object): Options per search parameter.
-        - **\<search param id>** (object): Options for one search parameter.
-          - **default_values** (array of string or string, default: `[]`): Values the search uses instead of values from earlier results: a list, or the name of a constant that holds one.
+        - **\<search param id>** (object): Options for one search parameter. Key: SearchParameter id, or the search parameter name for expectation_change.
+          - **default_values** (array of string or string, default: `[]`): Values for the search definition, replacing values taken from the profile: a list, or the name of a constant that holds one. Used where a search does not take values from resources found earlier, such as fixed-value, multiple OR and status searches.
             - Example: `"search_default_values.datetime"`
-          - **expectation_change** (object): Changes the CapabilityStatement expectation of the search. Keyed by the search parameter name.
+          - **expectation_change** (object): Changes the expectation of the search whose first parameter has this name, but only when the IG gives it the from expectation. The merged config must set both from and to.
             - **from** (string, one of: `"SHALL"`, `"SHOULD"`, `"MAY"`, `"SHOULD-NOT"`): Expectation the IG gives.
             - **to** (string, one of: `"SHALL"`, `"SHOULD"`, `"MAY"`, `"SHOULD-NOT"`): Expectation to use instead.
           - **comparators** (array of string or string, default: `[]`): Comparators tested as SHALL: a list, or the name of a constant that holds one. Others keep their expectation from the IG.
@@ -339,7 +339,7 @@ Generated from the schema by `rake schema:readme`; do not edit it by hand.
         - Example: `["code"]`
       - **create_resource_overrides** (object, default: `{}`): Values set on the resource body before a create request is sent. ${Time.now} and ${DateTime.now} are replaced when the test runs.
         - Example: `{"dateAsserted":"${Time.now}"}`
-        - **\<element path>** (any): Any JSON value.
+        - **\<element path>** (any): Any JSON value. Key: Path of the element to set.
       - **resources_to_create_filter** (string): FHIRPath expression. Create and update tests only use example resources for which it returns a result.
         - Example: `"MedicationStatement.medicationCodeableConcept.exists()"`
       - **filter_set** (array of array of object, default: `[]`): The validation test only validates resources that match one of the lists. A resource matches a list when every FHIRPath expression in it returns the given value as its first result.

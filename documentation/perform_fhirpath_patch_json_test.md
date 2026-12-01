@@ -36,13 +36,13 @@ perform_fhirpath_patch_json_test runs inside Inferno, not inside the generator. 
 
 The method reads no generator config keys. Its inputs come from three configurable places:
 
-The [README key reference](../README.md#key-reference) describes each config key.
-
 | # | Source | Config key | Default |
 |---|--------|------------|---------|
 | 1 | Suite input with a transaction Bundle of PATCH entries | extra_bundle | nil (optional input; demodata.yml is used instead) |
 | 2 | Patch bodies extracted from the IG | demodata.yml, key patch_body_list, sub-key :FHIRPATHPatchJson | PATCH entries of the IG's Bundles, written by extract_demodata |
 | 3 | Resource IDs extracted from the IG | demodata.yml, key resource_ids | IDs of the IG's example resources, written by extract_demodata |
+
+The [README key reference](../README.md#key-reference) describes each config key.
 
 The output is the test result. Internally the method builds:
 

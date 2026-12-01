@@ -32,14 +32,14 @@ generate_patch_tests writes one Inferno test file per group whose CapabilityStat
 
 The inputs come from four configurable places:
 
-The [README key reference](../README.md#key-reference) describes each config key.
-
 | # | Source | Config key | Default |
 |---|--------|------------|---------|
 | 1 | Skip flag for a profile | configs.profiles.PROFILE_URL.skip_generation or configs.profiles.PROFILE_URL.skip | nil (not skipped) |
 | 2 | Skip flag for a resource type | configs.resources.RESOURCE_TYPE.skip_generation or configs.resources.RESOURCE_TYPE.skip | nil (not skipped) |
 | 3 | Default for the IDs input | constants, key patch_ids.SNAKE_RESOURCE_TYPE | "" |
 | 4 | Suite title, used for the outer module name | suite.title | none |
+
+The [README key reference](../README.md#key-reference) describes each config key.
 
 The output has two parts:
 
