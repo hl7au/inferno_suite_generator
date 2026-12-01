@@ -36,6 +36,7 @@ Gem::Specification.new do |spec|
   spec.add_dependency "fhirpath-rb", ">= 0.1.7"
   spec.add_dependency "inferno_core", "= 1.4.4"
   spec.add_dependency "jsonpath", "~> 1.1", ">= 1.1.5"
+  spec.add_dependency "json_schemer", "~> 2.4"
 
   # For more information and examples about making a new gem, check out our
   # guide at: https://bundler.io/guides/creating_gem.html

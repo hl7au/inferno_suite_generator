@@ -2,12 +2,17 @@ class Hash[unchecked out K, unchecked out V]
   def deep_merge!: (Hash[K, V]) -> Hash[K, V]
 end
 
+module JSONSchemer
+  def self.schema: (Hash[String, untyped]) -> untyped
+end
+
 module GenericUtils
     def test_input_builder: (String id, String title, String description, String default_value) -> Hash[String, String]
 end
 
 module InfernoSuiteGenerator
   VERSION: String
+  CONFIG_SCHEMA_PATH: String
 
   module DynamicValueResolver
     TOKEN_PATTERN: Regexp
@@ -34,6 +39,7 @@ module InfernoSuiteGenerator
       def initialize: (String config_file_path) -> void
       def load_config: () -> void
       def validate_config: () -> void
+      def merged_config_schema: () -> Hash[String, untyped]
       def reload: () -> Hash[String, untyped]
       def suite_module_name: () -> String
       def module_directory: () -> String

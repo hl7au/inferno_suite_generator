@@ -27,6 +27,8 @@ The inputs come from two configurable places:
 | 1 | An NPM package archive (.tgz / .tar.gz) | ig.package_archive_path | none (skipped) |
 | 2 | Extra JSON files | suite.extra_json_paths | [] |
 
+The [README key reference](../README.md#key-reference) describes each config key.
+
 The output is an IGResources instance. Internally it holds:
 
 - resources_by_type: Hash<String, Array<FHIR::Model>>, such as "StructureDefinition" => [...]

@@ -1,4 +1,5 @@
 {
+  "$schema": "https://raw.githubusercontent.com/hl7au/inferno_suite_generator/v0.1.0/schema/config.schema.json",
   "ig": {
     "id": "hl7.fhir.au.core",
     "version": "2.0.0-draft",
@@ -166,25 +167,7 @@
         "first_class_profile": "read"
       },
       "http://hl7.org.au/fhir/core/StructureDefinition/au-core-practitionerrole": {
-        "first_class_profile": "read",
-        "extra_searches": [
-          {
-            "type": "search",
-            "params": ["identifier"]
-          },
-          {
-            "type": "search",
-            "params": ["practitioner"]
-          },
-          {
-            "type": "search",
-            "params": ["_id"]
-          },
-          {
-            "type": "search",
-            "params": ["specialty"]
-          }
-        ]
+        "first_class_profile": "read"
       },
       "http://hl7.org.au/fhir/core/StructureDefinition/au-core-healthcareservice": {
         "first_class_profile": "read",
@@ -196,11 +179,8 @@
         },
         "extra_searches": [
           {
-            "type": "search",
-            "params": ["medication"]
-          },
-          {
             "type": "include",
+            "names": ["patient"],
             "param": "medication",
             "target_resource": "Medication",
             "paths": ["medicationReference"]
@@ -230,27 +210,8 @@
         },
         "extra_searches": [
           {
-            "type": "search",
-            "params": ["patient"]
-          },
-          {
-            "type": "search",
-            "params": ["patient", "intent"]
-          },
-          {
-            "type": "search",
-            "params": ["patient", "intent", "status"]
-          },
-          {
-            "type": "search",
-            "params": ["_id"]
-          },
-          {
-            "type": "search",
-            "params": ["patient", "intent", "authoredon"]
-          },
-          {
             "type": "include",
+            "names": ["patient"],
             "param": "medication",
             "target_resource": "Medication",
             "paths": ["medicationReference"]

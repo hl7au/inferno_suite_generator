@@ -36,6 +36,8 @@ The method reads no config keys for the data itself. The output location comes f
 | 1 | Suite title, the source of TEST_ID_PREFIX in result_folder | suite.title | none (nil) |
 | 2 | IG version, read through ig_metadata.ig_version | ig.version | [] |
 
+The [README key reference](../README.md#key-reference) describes each config key.
+
 The output is an IGDemodata instance. Internally it holds:
 
 - resource_ids: Hash from resource type to an Array of ids, such as "Patient" => ["example-1", "example-2"]

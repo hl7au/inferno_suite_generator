@@ -39,6 +39,8 @@ The inputs come from four configurable places:
 | 3 | Default for the IDs input | constants, key patch_ids.SNAKE_RESOURCE_TYPE | "" |
 | 4 | Suite title, used for the outer module name | suite.title | none |
 
+The [README key reference](../README.md#key-reference) describes each config key.
+
 The output has two parts:
 
 - A file per patched group, for example patient/patient_fhir_path_json_patch_test.rb, holding a class such as PatientFHIRPathJSONPatchTest that inherits from Inferno::Test and includes InfernoSuiteGenerator::PatchTest.
