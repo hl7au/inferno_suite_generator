@@ -53,12 +53,12 @@ module InfernoSuiteGenerator
 
             bundle = FHIR.from_contents(file_content)
             ig_resources.add(bundle)
-            bundle.entry.each do |entry|
+            bundle.entry.zip(Array(json["entry"])) do |entry, raw_entry|
               if entry.resource.resourceType == "CapabilityStatement" && config.cs_profile_url != entry.resource.url
                 next
               end
 
-              ig_resources.add(entry.resource)
+              ig_resources.add(entry.resource, raw_entry&.dig("resource"))
             end
           rescue JSON::ParserError => e
             puts "Error parsing JSON file #{file_path}: #{e.message}"
@@ -70,8 +70,6 @@ module InfernoSuiteGenerator
       def process_package_archive(archive_path)
         full_path = archive_path.start_with?("/") ? archive_path : File.join(Dir.pwd, archive_path)
         return unless File.exist?(full_path)
-
-        resources = []
 
         begin
           Zlib::GzipReader.open(full_path) do |gz|
@@ -87,9 +85,7 @@ module InfernoSuiteGenerator
                   next unless json.is_a?(Hash) && json["resourceType"]
 
                   resource = FHIR.from_contents(content)
-                  resources << resource
-
-                  ig_resources.add(resource)
+                  ig_resources.add(resource, json)
                 rescue StandardError => e
                   puts "Error processing #{entry.full_name}: #{e.message}"
                 end
@@ -105,23 +101,6 @@ module InfernoSuiteGenerator
         rescue StandardError => e
           puts "Error processing archive at #{archive_path}: #{e.message}"
         end
-
-        return unless resources.any?
-
-        bundle_entries = resources.map do |resource|
-          FHIR::Bundle::Entry.new(
-            resource: resource,
-            fullUrl: resource.respond_to?(:url) ? resource.url : nil
-          )
-        end
-
-        bundle = FHIR::Bundle.new(
-          type: "collection",
-          entry: bundle_entries
-        )
-
-        temp_bundle_path = File.join(Dir.pwd, "package_archive_bundle.json")
-        File.write(temp_bundle_path, bundle.to_json)
       end
     end
   end

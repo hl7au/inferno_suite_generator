@@ -65,7 +65,10 @@ module InfernoSuiteGenerator
         include Utils
 
         def tx_server_url: () -> String
+        def fhirpathlab_url: () -> String
+        def fhirpathlab_serve_resources?: () -> bool
         def snomed_edition: () -> String
+        def validation_message_overrides: () -> Array[Hash[String, untyped]]
         def resources_configs: () -> Hash[String, untyped]
         def ig_link: () -> String
         def ig_name: () -> String
@@ -75,6 +78,7 @@ module InfernoSuiteGenerator
         def title: () -> String
         def default_fhir_server: () -> String
         def links: () -> (Array[Hash[String, untyped]] | Array[untyped])
+        def questionnaire_usage_tracing?: () -> bool
         def package_archive_path: () -> String
         def extra_json_paths: () -> Array[String]
         def search_params_to_ignore: () -> Array[String]
@@ -87,6 +91,7 @@ module InfernoSuiteGenerator
         def rewrite_igs: () -> String
         def resource_to_create_filter: (String profile_url, String resource_type) -> String
         def create_resource_overrides: (String profile_url, String resource_type) -> Hash[String, untyped]
+        def groups_order: () -> Array[String]
       end
 
       module Extractors

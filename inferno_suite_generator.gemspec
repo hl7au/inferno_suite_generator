@@ -13,7 +13,7 @@ Gem::Specification.new do |spec|
                      "Analyzes IG packages and generates Ruby test classes for the Inferno testing framework."
   spec.homepage = "https://github.com/hl7au/inferno_suite_generator"
   spec.license = "Apache-2.0"
-  spec.required_ruby_version = "= 3.3.6"
+  spec.required_ruby_version = ">= 3.3.6", "< 3.4"
 
   spec.metadata["homepage_uri"] = spec.homepage
   spec.metadata["source_code_uri"] = "https://github.com/hl7au/inferno_suite_generator"
@@ -33,7 +33,8 @@ Gem::Specification.new do |spec|
   spec.require_paths = ["lib"]
 
   spec.add_dependency "deep_merge", "~> 1.2", ">= 1.2.2"
-  spec.add_dependency "inferno_core", ">= 1.0.6"
+  spec.add_dependency "fhirpath-rb", ">= 0.1.7"
+  spec.add_dependency "inferno_core", "~> 1.4", ">= 1.4.1"
   spec.add_dependency "jsonpath", "~> 1.1", ">= 1.1.5"
 
   # For more information and examples about making a new gem, check out our

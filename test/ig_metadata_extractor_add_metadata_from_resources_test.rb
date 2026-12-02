@@ -12,8 +12,15 @@ module InfernoSuiteGenerator
     FakeExtractorResult = Struct.new(:group_metadata)
 
     class FakeConfigKeeper
-      def initialize(skip_profiles: [])
+      def initialize(skip_profiles: [], groups_order: [])
         @skip_profiles = skip_profiles
+        @groups_order = groups_order
+      end
+
+      attr_reader :groups_order
+
+      def test_id_prefix
+        "example"
       end
 
       def skip_metadata_extraction?(profile_url, _resource_type)
@@ -44,6 +51,47 @@ module InfernoSuiteGenerator
 
     def teardown
       Registry.register(:config_keeper, @previous_config_keeper)
+      Registry.register(:resources_with_multiple_profiles, nil)
+    end
+
+    def test_names_each_profile_on_its_own_when_a_type_outside_the_old_list_has_several_profiles
+      resource = fhir_resource(
+        type: "Organization",
+        profile: nil,
+        supportedProfile: [
+          "http://example.org/StructureDefinition/example-facility",
+          "http://example.org/StructureDefinition/example-administrative-zone"
+        ]
+      )
+      subject = build_subject([resource])
+
+      with_stubbed_extractor do
+        subject.add_groups_metadata
+      end
+
+      assert_equal(
+        %w[facility administrative_zone],
+        subject.metadata.groups.map { |group| Generator::Naming.snake_case_for_profile(group) }
+      )
+      assert_equal(
+        %w[Facility AdministrativeZone],
+        subject.metadata.groups.map { |group| Generator::Naming.upper_camel_case_for_profile(group) }
+      )
+    end
+
+    def test_keeps_the_resource_based_name_for_a_type_with_one_profile
+      resource = fhir_resource(
+        type: "Condition",
+        profile: "http://example.org/StructureDefinition/example-problem",
+        supportedProfile: nil
+      )
+      subject = build_subject([resource])
+
+      with_stubbed_extractor do
+        subject.add_groups_metadata
+      end
+
+      assert_equal(["condition"], subject.metadata.groups.map { |group| Generator::Naming.snake_case_for_profile(group) })
     end
 
     def test_builds_a_group_for_each_supported_profile_and_the_primary_profile
@@ -112,6 +160,71 @@ module InfernoSuiteGenerator
           "http://example.org/StructureDefinition/primary-a",
           "http://example.org/StructureDefinition/supported-b",
           "http://example.org/StructureDefinition/primary-b"
+        ],
+        subject.metadata.groups.map(&:profile_url)
+      )
+    end
+
+    def test_reorders_groups_according_to_configured_groups_order
+      resource_a = fhir_resource(
+        type: "Patient",
+        profile: "http://example.org/StructureDefinition/primary-a",
+        supportedProfile: ["http://example.org/StructureDefinition/supported-a"]
+      )
+      resource_b = fhir_resource(
+        type: "Observation",
+        profile: "http://example.org/StructureDefinition/primary-b",
+        supportedProfile: ["http://example.org/StructureDefinition/supported-b"]
+      )
+      subject = build_subject(
+        [resource_a, resource_b],
+        config_keeper: FakeConfigKeeper.new(
+          groups_order: [
+            "http://example.org/StructureDefinition/primary-b",
+            "http://example.org/StructureDefinition/supported-a"
+          ]
+        )
+      )
+
+      with_stubbed_extractor do
+        subject.add_groups_metadata
+      end
+
+      assert_equal(
+        [
+          "http://example.org/StructureDefinition/primary-b",
+          "http://example.org/StructureDefinition/supported-a",
+          "http://example.org/StructureDefinition/primary-a",
+          "http://example.org/StructureDefinition/supported-b"
+        ],
+        subject.metadata.groups.map(&:profile_url)
+      )
+    end
+
+    def test_ignores_profiles_in_groups_order_that_do_not_exist_in_groups
+      resource = fhir_resource(
+        type: "Patient",
+        profile: "http://example.org/StructureDefinition/primary",
+        supportedProfile: ["http://example.org/StructureDefinition/supported"]
+      )
+      subject = build_subject(
+        [resource],
+        config_keeper: FakeConfigKeeper.new(
+          groups_order: [
+            "http://example.org/StructureDefinition/not-in-groups",
+            "http://example.org/StructureDefinition/primary"
+          ]
+        )
+      )
+
+      with_stubbed_extractor do
+        subject.add_groups_metadata
+      end
+
+      assert_equal(
+        [
+          "http://example.org/StructureDefinition/primary",
+          "http://example.org/StructureDefinition/supported"
         ],
         subject.metadata.groups.map(&:profile_url)
       )
@@ -328,8 +441,8 @@ module InfernoSuiteGenerator
         raise "boom" if @raising_profiles.include?(profile_url)
 
         group = GroupMetadata.new(
-          name: "group_for_#{profile_url}",
-          resource: "Patient",
+          name: profile_url.split("StructureDefinition/").last.tr("-", "_"),
+          resource: resource_capabilities.type,
           profile_url: profile_url,
           searches: [],
           references: []

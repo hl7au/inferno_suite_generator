@@ -3,6 +3,7 @@
 require_relative "../utils/naming"
 require_relative "basic_test_generator"
 require_relative "../utils/registry"
+require_relative "../utils/validation_message_overrides"
 require_relative "../version"
 
 module InfernoSuiteGenerator
@@ -28,6 +29,10 @@ module InfernoSuiteGenerator
         []
       end
 
+      def validation_message_overrides
+        ValidationMessageOverrides.normalize_rules(config_keeper.validation_message_overrides).inspect
+      end
+
       def generator_version
         VERSION
       end
@@ -42,6 +47,14 @@ module InfernoSuiteGenerator
 
       def snomed_edition
         config_keeper.snomed_edition
+      end
+
+      def fhirpathlab_url
+        config_keeper.fhirpathlab_url
+      end
+
+      def fhirpathlab_serve_resources?
+        config_keeper.fhirpathlab_serve_resources?
       end
 
       def module_name

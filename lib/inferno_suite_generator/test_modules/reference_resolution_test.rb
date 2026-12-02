@@ -2,12 +2,14 @@
 
 require_relative "../utils/fhir_resource_navigation"
 require_relative "../utils/assert_helpers"
+require_relative "basic_test"
 
 module InfernoSuiteGenerator
   module ReferenceResolutionTest
     extend Forwardable
     include FHIRResourceNavigation
     include AssertHelpers
+    include BasicTest
 
     def_delegators "self.class", :metadata
 

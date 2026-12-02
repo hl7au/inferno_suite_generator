@@ -18,7 +18,7 @@ module InfernoSuiteGenerator
     def_delegators "self.class", :demodata, :metadata
 
     NOT_FOUND_STATUS = 404
-    ATTEMPTS_TO_GET_ENTRIES = 10.freeze
+    ATTEMPTS_TO_GET_ENTRIES = 10
 
     def resource_payload_for_input
       payload = resource_body_by_resource_type(resource_type).detect do |resource|

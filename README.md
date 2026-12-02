@@ -22,7 +22,7 @@ The primary audience is **IG authors and test-kit maintainers** who want to quic
 
 ### Requirements
 
-- Ruby **3.3.6** (if using the gem directly)
+- Ruby **3.3** (3.3.6 or later; if using the gem directly)
 - A FHIR IG package (e.g. `*.tgz` or unpacked package directory)
 - A JSON configuration file describing how your IG maps to an Inferno suite
   (see `config.example.json` / `config.example2.json` in the repo)
@@ -128,12 +128,35 @@ At a high level, a config file contains:
 - **`extra_json_paths`**: Additional JSON configs to merge
 - **`tx_server_url`**: Terminology server URL used by generated tests
 - **`snomed_edition`**: SNOMED CT edition the validator resolves version-less `http://snomed.info/sct` codes against, emitted as `cliContext.snomedCT`. An edition SCTID, or an alias such as `au`, `us`, `uk`, `intl`. Defaults to `au`. Must match an edition the configured `tx_server_url` actually carries: the validator otherwise fails every SNOMED lookup with "A definition for CodeSystem 'http://snomed.info/sct' version 'null' could not be found" and then reports valid codes as absent from their value sets.
+- **`fhirpathlab_url`**: Base URL of a [FHIRPath Lab](https://fhirpath-lab.com/) instance used to turn FHIRPath locations in result messages into interactive debugging links (see [Linking FHIRPath locations to FHIRPath Lab](#linking-fhirpath-locations-to-fhirpath-lab)). Defaults to `https://fhirpath-lab.com/`. Overridable per deployment via the `FHIRPATHLAB_URL` env var.
+- **`fhirpathlab_serve_resources`**: Whether the suite serves a session's fetched resources to FHIRPath Lab (see [Serving fetched resources to FHIRPath Lab](#serving-fetched-resources-to-fhirpath-lab)). Defaults to `true`. Set to `false` to generate a suite without the FHIRPath Lab integration: no resource route and no FHIRPath Lab links in result messages.
 - **`links`**: Links shown in the Inferno UI (e.g. “Report Issue”, “IG Documentation”)
 - **`outer_groups`**: Extra groups to include before/after generated groups:
     - `import_type`
     - `import_path`
     - `group_position` (`before` / `after`)
     - `group_id`
+- **`groups_order`**: Array of profile URLs controlling the order of `groups` in the generated `metadata.yml`. Profiles listed here are placed first, in the given order; any remaining profiles not listed keep their existing (auto-detected) relative order and are appended afterward.
+- **`validation_message_overrides`**: Array of rules that change the severity of FHIR validator messages (for example `error` → `warning`). Each rule has:
+    - `pattern` (required): regex matched against the full formatted message, including the `ResourceType/id: location:` prefix
+    - `to` (required): new severity, `error`, `warning` or `info`
+    - `from` (optional): array of severities; the rule only applies when the current severity is one of them
+    - `location` (optional): regex matched against the issue location (FHIRPath)
+    - `message_id` (optional): exact match on the validator `messageId`
+    - `comment` (optional): documentation only, not emitted into the generated suite
+
+  The first matching rule wins. Overrides run before `exclude_message` filtering, so both the Messages tab and the pass/fail result use the new severity, and they also apply to nested slice issues. Rules are validated at generation time (invalid regex or severity raises). Remember to escape regex metacharacters in JSON (`\\(`, `\\.`).
+
+  ```json
+  "validation_message_overrides": [
+    {
+      "pattern": "The value provided \\('(xml|json|ttl)'\\) was not found in the value set 'MimeType'",
+      "from": ["error"],
+      "to": "warning",
+      "comment": "Known tx server issue"
+    }
+  ]
+  ```
 
 > **Note**: Module names and paths are derived from `suite.title`. You do **not** need to set `suite_module_name`, `module_name_prefix`, `test_id_prefix` or explicit code paths.
 
@@ -156,6 +179,8 @@ These constants can be referred to from profile/resource configs, allowing you t
     - `generator_class`
     - `path_to_template`
     - `test_type` (e.g. `"search"`)
+- **`questionnaire_usage_tracing`**: Set to `true` to trace which SDC questionnaires in the IG use each profile, and add a "Used in questionnaires" section to the tests that make the same requests and to the group. Off by default. See [Questionnaire usage tracing](documentation/questionnaire_usage_tracing.md)
+
 When the IG has **no CapabilityStatement** (e.g. AU PS, IPS), groups are built automatically from every profile `StructureDefinition` found in the loaded IG resources (`kind = "resource"` and `derivation = "constraint"`), grouped by resource type. This is only consulted when `ig_resources.cs_resources` is empty — IGs that publish a CapabilityStatement are unaffected, and no config is needed to opt in. Because there's no CapabilityStatement to source them from, groups built this way have no interactions, operations, or searches — only must‑support elements, mandatory elements, terminology bindings, and references. If the IG has neither a CapabilityStatement nor any profile StructureDefinitions, no groups are generated and a warning is logged.
 
 ### Configs – profiles section
@@ -203,6 +228,48 @@ See `config.example.json` and `config.example2.json` for a fully worked example.
 
 ---
 
+## Serving fetched resources to FHIRPath Lab
+
+Every generated suite can serve back any FHIR resource a test session received from the server under test, so FHIRPath Lab can load it. The route is `GET /custom/<suite_id>/resources/:session_id/:resource_type/:resource_id` (see `InfernoSuiteGenerator::FetchResourceEndpoint` in [`session_resource_endpoint.rb`](lib/inferno_suite_generator/utils/session_resource_endpoint.rb)).
+
+The suite stores nothing of its own. The route reads the response bodies inferno-core already logs in its `requests` table for that session (see `InfernoSuiteGenerator::SessionResourceFinder` in [`session_resource_finder.rb`](lib/inferno_suite_generator/utils/session_resource_finder.rb)):
+
+- A resource is found whether the server returned it directly (a read or a resolved reference) or as an entry of a search Bundle. Contained resources are not served.
+- When a session received the same resource more than once, the most recent copy is served.
+- A resource returned directly is served byte for byte as the server sent it. A Bundle entry is re-serialised, so number formatting such as trailing zeros in a decimal may differ.
+- A resource becomes available once the test that fetched it has finished, because that is when inferno-core saves the test's requests.
+- Retention follows the host's handling of sessions: once a session and its requests are deleted, the route answers 404. There is no separate expiry setting.
+
+Anyone who knows the session id can read these resources, which is the same access inferno-core gives to the session's request log.
+
+To turn this off, set `suite.fhirpathlab_serve_resources` to `false` in the config file and regenerate the suite. The generated suite then defines no `FHIRPATHLAB_URL` and registers no `/resources` route, so result messages are not linked to FHIRPath Lab at all.
+
+FHIRPath Lab fetches the resource from the browser, so the `GET` route is CORS-enabled for exactly one origin: that of `fhirpathlab_url` (see `InfernoSuiteGenerator::FhirpathLabCors` in [`fhirpath_lab_cors.rb`](lib/inferno_suite_generator/utils/fhirpath_lab_cors.rb)). A request from that origin gets `Access-Control-Allow-Origin` (plus `Vary: Origin`), and the route answers the `OPTIONS` preflight allowing `GET` with the `Accept` and `Cache-Control` headers. The origin must match exactly, so `fhirpathlab_url` has to be the URL testers actually open.
+
+Earlier revisions of the generator copied every fetched resource into two tables of their own, `kept_fhir_resources` and `kept_resource_bodies`. Nothing uses them any more; a host that ran such a revision can drop both tables.
+
+---
+
+## Linking FHIRPath locations to FHIRPath Lab
+
+Validation messages that inferno-core adds to a result generally look like this:
+
+```
+Patient/123: Patient.name[0].given: Minimum required = 1, but only found 0
+```
+
+i.e. `<ResourceType>/<resource_id>: <path>: <detail>`. Every generated suite monkeypatches `Inferno::DSL::Messages#add_message` (see `InfernoSuiteGenerator::MessagesFhirpathLabPatch` in [`fhirpath_lab_message_linker.rb`](lib/inferno_suite_generator/utils/fhirpath_lab_message_linker.rb)) so that whenever a message matches this shape, `<path>` is rewritten into a link to [FHIRPath Lab](https://fhirpath-lab.com/), pre-loaded with the failing expression and the resource it was evaluated against:
+
+```
+Patient/123: [Patient.name[0].given](https://fhirpath-lab.com?expression=...&engine=fhirpath.js&resource=...): Minimum required = 1, but only found 0
+```
+
+This is a general-purpose patch: it applies to any message text passing through `add_message` (validator issues, `perform_additional_validation` results, custom test messages, etc.) — not just a specific validator code path — so long as the text matches the `<ResourceType>/<resource_id>: <path>: <detail>` pattern.
+
+The `resource=` parameter points at this suite's [resource route](#serving-fetched-resources-to-fhirpath-lab). Linking is applied when the suite defines `FHIRPATHLAB_URL` and the message belongs to a test session; otherwise messages are left untouched. A suite generated with `suite.fhirpathlab_serve_resources` set to `false` does not define `FHIRPATHLAB_URL`.
+
+---
+
 ## Using the gem in a test kit
 
 In a typical Inferno test kit repo you will:
@@ -222,6 +289,78 @@ You can re‑run the generator whenever the IG or configuration changes; it’s 
 
 ---
 
+## Auto-reload
+
+Test kits built on this gem typically run a Puma web server and a Sidekiq worker in Docker for
+local development, both of which need to restart whenever a generated `.rb` file under `lib/`
+changes. This gem ships a shared `bin/hot-reload` watcher script so every kit doesn't have to
+maintain its own copy.
+
+It is intentionally polling-based (content hash of every `.rb` file under `lib/`, not
+`inotify`/`rerun`/`listen`): Docker bind mounts from macOS and Windows/WSL2 hosts do not deliver
+filesystem change events into the container, and mtimes seen inside the container are frequently
+stale.
+
+### Installing it in a test kit
+
+Add a Rake task to the kit's `Rakefile`:
+
+```ruby
+namespace :dev_tools do
+  desc "Install or update the shared bin/hot-reload watcher script"
+  task :install_hot_reload do
+    require "inferno_suite_generator/dev_tools/hot_reload_installer"
+
+    installer = InfernoSuiteGenerator::DevTools::HotReloadInstaller.new
+    result = installer.install!(force: ENV["FORCE"] == "1")
+
+    case result
+    when :installed
+      puts "Installed bin/hot-reload (v#{installer.installed_version})."
+      puts "Wire it into compose.yaml — see inferno_suite_generator's README 'Auto-reload' section."
+    when :updated
+      puts "Updated bin/hot-reload to v#{installer.installed_version}."
+    when :up_to_date
+      puts "bin/hot-reload is already up to date (v#{installer.installed_version})."
+    end
+  end
+end
+```
+
+Then run `bundle exec rake dev_tools:install_hot_reload`. Re-running it later updates the
+installed copy to whatever the gem currently ships. If the installed script has local edits
+(no recognizable version marker), the task raises instead of overwriting — pass `FORCE=1` to
+overwrite anyway.
+
+### Wiring it up
+
+Two things are the consumer kit's own responsibility, since they touch files this gem doesn't
+own:
+
+`.gitattributes` (prevents CRLF checkouts from breaking the shebang under Docker):
+
+```
+bin/hot-reload text eol=lf
+*.sh text eol=lf
+```
+
+`compose.yaml`, per long-running service:
+
+```yaml
+  inferno:
+    # Hot reload: restarts puma when a .rb under lib/ changes. Content-hash
+    # based (see bin/hot-reload) so it works on Windows/WSL2 + macOS mounts.
+    command: sh bin/hot-reload bundle exec puma
+    volumes:
+      - ./:/opt/inferno/   # hot-reload needs to see host-side file changes
+  inferno-worker:
+    command: sh bin/hot-reload bundle exec sidekiq -r ./worker.rb
+    volumes:
+      - ./:/opt/inferno/
+```
+
+---
+
 ## Development & CI (for contributors)
 
 ### Local development
@@ -238,7 +377,7 @@ This installs dependencies and prepares the project. You can then use:
 
 ### Ruby and dependencies
 
-- This gem targets **Ruby 3.3.6** (see `inferno_suite_generator.gemspec`).
+- This gem supports **Ruby 3.3** from 3.3.6 onward (`>= 3.3.6, < 3.4`; see `inferno_suite_generator.gemspec`). Development and CI use the version in `.ruby-version`.
 - Dependencies include `deep_merge`, `inferno_core`, and `jsonpath`; see the gemspec for exact versions.
 
 ### Project structure (internal)

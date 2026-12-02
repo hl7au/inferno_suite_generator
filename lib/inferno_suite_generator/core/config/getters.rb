@@ -18,8 +18,21 @@ module InfernoSuiteGenerator
           get("suite.tx_server_url")
         end
 
+        def fhirpathlab_url
+          get("suite.fhirpathlab_url", "https://fhirpath-lab.com/FhirPath")
+        end
+
+        # `get` cannot tell an explicit `false` from a missing key.
+        def fhirpathlab_serve_resources?
+          @config.dig("suite", "fhirpathlab_serve_resources") != false
+        end
+
         def snomed_edition
           get("suite.snomed_edition", "au")
+        end
+
+        def validation_message_overrides
+          get("suite.validation_message_overrides", EMPTY_ARRAY)
         end
 
         def resources_configs
@@ -58,6 +71,10 @@ module InfernoSuiteGenerator
           get("suite.links", EMPTY_ARRAY)
         end
 
+        def questionnaire_usage_tracing?
+          get("configs.generic.questionnaire_usage_tracing", false) == true
+        end
+
         def package_archive_path
           get("ig.package_archive_path", nil)
         end
@@ -76,6 +93,10 @@ module InfernoSuiteGenerator
 
         def outer_groups
           get("suite.outer_groups", EMPTY_ARRAY)
+        end
+
+        def groups_order
+          get("suite.groups_order", EMPTY_ARRAY)
         end
 
         def extra_imports

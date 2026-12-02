@@ -2,12 +2,12 @@
 
 source "https://rubygems.org"
 
-ruby "3.3.6"
+ruby "3.3.12"
 
 gemspec
 
 gem "deep_merge", "~> 1.2", ">= 1.2.2"
-gem "inferno_core", "~> 1.4.1"
+gem "inferno_core", "~> 1.4", ">= 1.4.1"
 gem "jsonpath", "~> 1.1", ">= 1.1.5"
 gem "minitest", "~> 5.25"
 gem "rake", "~> 13.3"
