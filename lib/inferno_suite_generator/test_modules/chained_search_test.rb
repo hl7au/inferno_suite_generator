@@ -108,9 +108,11 @@ module InfernoSuiteGenerator
 
       # Without a candidate identifier there is nothing to search on, so no request is made. The
       # assertion below describes a response, so reporting it here would blame the server for a
-      # result it was never asked to produce. Omit instead, and say which scratch was empty.
+      # result it was never asked to produce. Skip instead, as the search tests do when their
+      # prerequisite data is missing, and say which resource was missing. Not omit: that reads
+      # as "not applicable", and the test is applicable, it just had nothing to search with.
       if identifiers_to_test.compact.empty?
-        omit "No #{chain_target} resource with a usable identifier was available to build the " \
+        skip "No #{chain_target} resource with a usable identifier was available to build the " \
              "#{search_param} search. Nothing was requested from the server."
       end
 

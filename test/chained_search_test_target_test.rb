@@ -14,22 +14,22 @@ module InfernoSuiteGenerator
   # still failed with a message about the response.
   class ChainedSearchTestTargetTest < Minitest::Test
     # Minimal include host. Only the collaborators the methods under test touch are provided;
-    # `omit` is captured rather than raised so the message can be asserted on.
+    # `skip` is captured rather than raised so the message can be asserted on.
     class ChainHost
       include ChainedSearchTest
 
       attr_accessor :scratch
-      attr_reader :omitted_with, :searches
+      attr_reader :skipped_with, :searches
 
       def initialize(scratch)
         @scratch = scratch
         @searches = []
-        @omitted_with = nil
+        @skipped_with = nil
       end
 
-      def omit(message)
-        @omitted_with = message
-        throw :omitted
+      def skip(message)
+        @skipped_with = message
+        throw :skipped
       end
 
       def search_and_check_response(params)
@@ -101,19 +101,19 @@ module InfernoSuiteGenerator
       assert_empty candidates
     end
 
-    def test_no_candidates_omits_without_issuing_a_request
+    def test_no_candidates_skips_without_issuing_a_request
       host = ChainHost.new({})
 
-      catch(:omitted) do
+      catch(:skipped) do
         host.run_chain_search_test_clean(
           "practitioner:Practitioner.identifier", ["pat-1"], nil, ["practitioner"], nil
         )
-        flunk "expected the test to omit when no candidate identifier could be built"
+        flunk "expected the test to skip when no candidate identifier could be built"
       end
 
       assert_empty host.searches, "no request should be made when there is nothing to search on"
-      assert_match(/No Practitioner resource/, host.omitted_with)
-      assert_match(/Nothing was requested from the server/, host.omitted_with)
+      assert_match(/No Practitioner resource/, host.skipped_with)
+      assert_match(/Nothing was requested from the server/, host.skipped_with)
     end
   end
 end
