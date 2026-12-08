@@ -81,7 +81,7 @@ create_resource_overrides, from [config.example.json](../config.example.json):
 }
 ```
 
-Skip flags (skip_generation or skip, see Step 2) also apply, as for every other test type.
+Skip flags (skip_generation or skip, see Step G1) also apply, as for every other test type.
 
 ## 2. Why
 
@@ -89,7 +89,7 @@ Skip flags (skip_generation or skip, see Step 2) also apply, as for every other 
 - References must point at real server resources. An example body from the IG says, for example, `"subject": {"reference": "Patient/example"}`. That id rarely exists on the server under test, so the POST would fail on referential integrity. The test first collects real ids (from a search on the server, or from the references_mapping_input input) and rewrites every reference path the IG profile declares.
 - Overrides cover server rules that example data breaks, such as a dateAsserted that must not be in the past. `${Time.now}` is resolved when the test runs, not when it is generated.
 - The filter covers servers that support only some shapes of a resource, for example a MedicationStatement with medicationCodeableConcept but not medicationReference.
-- The created resource feeds later tests. Its id goes to scratch[:teardown_candidates] and scratch[:resource_ids], which UpdateTest and PatchTest read (BasicTest#available_resource_id, BasicTest#available_resource_id_list). UpdateTest also reuses CreateTestHelpers and ReferenceInitializer for its own reference rewriting.
+- The created resource feeds later tests. The resource goes to scratch[:teardown_candidates] and its id to scratch[:resource_ids], which UpdateTest and PatchTest read (BasicTest#available_resource_id, BasicTest#available_resource_id_list). UpdateTest also reuses CreateTestHelpers and ReferenceInitializer for its own reference rewriting.
 
 ## 3. How (step by step)
 
@@ -130,7 +130,7 @@ The rendered class also defines self.demodata (loads demodata.yml from the paren
 Two things in this code do not do what they look like:
 
 - create_input_data is not rendered. CreateTestGenerator#create_input_data, its private helpers read_input_data and build_input_data, and GeneratorConfigKeeper#create_test_input_data build a "GROUP_data" JSON input, but create.rb.erb never calls them. The only input a generated create test declares is references_mapping_input, and only when the group has references.
-- The template assigns `@rerefences_keeper` (typo) and does not memoise with `||=`, unlike update.rb.erb. It works because ReferencesKeeper.get_or_create_instance always returns the same keeper for a URL.
+- The template assigns `@rerefences_keeper` (typo) and does not memoise with `||=`, unlike [update.rb.erb](../lib/inferno_suite_generator/templates/update.rb.erb). It works because ReferencesKeeper.get_or_create_instance always returns the same keeper for a URL.
 
 #### Step G3: Write the file and register the test
 
@@ -150,16 +150,16 @@ CreateTest#perform_create_test calls prepare_resource_for_create, then send_crea
 
 #### Step R1: Collect references (ReferenceInitializer#initiate_references_keeper)
 
-The keeper is one ReferencesKeeper per server URL, shared by every create and update test in the run. Its references hash maps a resource type to a list of ids.
+The keeper is one ReferencesKeeper per server URL. Its references hash maps a resource type to a list of ids. Keepers live in the class-level ReferencesKeeper.entities list and nothing in the gem calls ReferencesKeeper.destroy_instance, so a keeper lasts for the whole Ruby process, across tests and across test sessions against the same URL.
 
-1. If the keeper already holds any references, return. Only the first create or update test of a run fills it.
+1. If the keeper already holds any references, return. Only the first create or update test against a URL since the process started fills it. Every later test and test session against that URL reuses those ids: it skips the server search and ignores its own references_mapping_input until the Inferno process restarts.
 2. add_references_from_server:
    1. fhir_get_capability_statement, then CapabilityStatementDecorator#get_resources_by_interaction("search-type") lists the types the server can search.
    2. demodata.resource_types_to_search is filtered to those types. That list is set by IGDemodataExtractor from ig_metadata.resource_types_for_references, unless demodata already had one.
    3. For each type, fhir_search(RESOURCE_TYPE), drop that request from the request log (delete_last_request), turn the response into a Bundle (FHIRSearchResponse#to_bundle).
    4. A Bundle that is missing, has no entry, or is empty is logged with info and skipped.
    5. ReferencesKeeper#add_references_from_bundle stores "TYPE/id" for every entry.
-3. If references_mapping_input is present, ReferencesKeeper#add_references_from_input parses it as a JSON array of "TYPE/id" strings and appends them. Groups without references do not declare the input, and ReferenceInitializer's default method returns nil.
+3. If references_mapping_input is present, ReferencesKeeper#add_references_from_input parses it as a JSON array of "TYPE/id" strings and appends them. Invalid JSON raises JSON::ParserError, which is not rescued, so the test ends in error. Groups without references do not declare the input, and ReferenceInitializer's default method returns nil.
 
 ReferencesKeeper#references_for_resource_type returns the list reversed, so ids added last (the user's mapping) are used first.
 
@@ -182,19 +182,19 @@ ReferencesKeeper#references_for_resource_type returns the list reversed, so ids 
 #### Step R4: Apply overrides (CreateTest#apply_create_overrides)
 
 1. Empty create_resource_overrides: the body is returned unchanged.
-2. Otherwise, for each path and value, DynamicValueResolver#resolve_dynamic_values replaces `${Time.now}` with today's date (YYYY-MM-DD) and `${DateTime.now}` with the current timestamp. Unknown tokens are left as is with a warning. SetByPath.set_by_path writes the value. Paths may start with the resource type, use indexes (`name[0].family`) or choice segments.
+2. Otherwise, for each path and value, DynamicValueResolver#resolve_dynamic_values replaces `${Time.now}` with today's date (YYYY-MM-DD) and `${DateTime.now}` with the current timestamp. Unknown tokens are left as is with a warning. SetByPath.set_by_path writes the value. Paths may start with the resource type and use indexes (`name[0].family`). Choice segments are not resolved here: apply_create_overrides passes no datatype, so `medication[x]` would be written as a literal "medication[x]" key. Use the concrete element name, for example `medicationReference`. Only the reference rewrite in Step R3 resolves `[x]`.
 3. FHIR.from_contents rebuilds the model.
 
 #### Step R5: Send and check (CreateTest#send_create_and_register)
 
-1. fhir_create(resource) posts the body.
+1. fhir_create(resource) posts the body. From this call on, `resource` in the helpers below is Inferno's response resource, not the body that was sent.
 2. assert_response_status(201) (EXPECTED_CREATE_STATUS). Any other status fails the test.
 3. assert_resource_type(resource_type). The response body must be the same resource type.
-4. CreateTest#ensure_id_present asserts the response resource has an id, failing with "Expected server to return an id for created TYPE." From here on `resource` is Inferno's response resource, not the body that was sent.
+4. CreateTest#ensure_id_present asserts the response resource has an id, failing with "Expected server to return an id for created TYPE."
 5. BasicTest#register_teardown_candidate appends the response resource to scratch[:teardown_candidates] unless "TYPE/id" is already there.
 6. BasicTest#register_resource_id appends the id to scratch[:resource_ids][TYPE] unless it is already there.
 
-The test passes when all of the above hold. Possible outcomes: skip (no body, or unparseable body), fail (status not 201, wrong type, no id), pass.
+The test passes when all of the above hold. Possible outcomes: skip (no body, or unparseable body), fail (status not 201, wrong type, no id), error (invalid JSON in references_mapping_input), pass.
 
 ## 4. Diagrams
 
