@@ -89,7 +89,7 @@ Skip flags (skip_generation or skip, see Step G1) also apply, as for every other
 - References must point at real server resources. An example body from the IG says, for example, `"subject": {"reference": "Patient/example"}`. That id rarely exists on the server under test, so the POST would fail on referential integrity. The test first collects real ids (from a search on the server, or from the references_mapping_input input) and rewrites every reference path the IG profile declares.
 - Overrides cover server rules that example data breaks, such as a dateAsserted that must not be in the past. `${Time.now}` is resolved when the test runs, not when it is generated.
 - The filter covers servers that support only some shapes of a resource, for example a MedicationStatement with medicationCodeableConcept but not medicationReference.
-- The created resource feeds later tests. The resource goes to scratch[:teardown_candidates] and its id to scratch[:resource_ids], which UpdateTest and PatchTest read (BasicTest#available_resource_id, BasicTest#available_resource_id_list). UpdateTest also reuses CreateTestHelpers and ReferenceInitializer for its own reference rewriting.
+- The created resource feeds later tests. The resource goes to scratch[:teardown_candidates] and its id to scratch[:resource_ids], which UpdateTest and PatchTest read through BasicTest#available_resource_id_list. UpdateTest also reuses CreateTestHelpers and ReferenceInitializer for its own reference rewriting.
 
 ## 3. How (step by step)
 
@@ -152,7 +152,7 @@ CreateTest#perform_create_test calls prepare_resource_for_create, then send_crea
 
 The keeper is one ReferencesKeeper per server URL. Its references hash maps a resource type to a list of ids. Keepers live in the class-level ReferencesKeeper.entities list and nothing in the gem calls ReferencesKeeper.destroy_instance, so a keeper lasts for the whole Ruby process, across tests and across test sessions against the same URL.
 
-1. If the keeper already holds any references, return. Only the first create or update test against a URL since the process started fills it. Every later test and test session against that URL reuses those ids: it skips the server search and ignores its own references_mapping_input until the Inferno process restarts.
+1. If the keeper already holds any references, return. The first create or update test against a URL that collects at least one id fills it; while the keeper stays empty (no search results and no mapping), each test tries again. Once filled, every later test and test session against that URL reuses those ids: it skips the server search and ignores its own references_mapping_input until the Inferno process restarts.
 2. add_references_from_server:
    1. fhir_get_capability_statement, then CapabilityStatementDecorator#get_resources_by_interaction("search-type") lists the types the server can search.
    2. demodata.resource_types_to_search is filtered to those types. That list is set by IGDemodataExtractor from ig_metadata.resource_types_for_references, unless demodata already had one.
@@ -177,12 +177,12 @@ ReferencesKeeper#references_for_resource_type returns the list reversed, so ids 
 1. metadata.references is the group's list of `{path, profiles, resource_types}` from metadata.yml, one per Reference element of the profile.
 2. Only paths present in the body are used. A choice path such as `medication[x]` is checked as `medicationReference`.
 3. For each path, the first of its resource_types is taken and the keeper's first id for that type. No id: the path is left as it is.
-4. SetByPath.multi_set_by_path writes `{"reference" => "TYPE/id"}` at each path, using the concrete key (for example medicationReference) for choice paths, and FHIR.from_contents rebuilds the model.
+4. SetByPath.multi_set_by_path writes `{"reference" => "TYPE/id"}` at each path, using the concrete key (for example medicationReference) for choice paths, and FHIR.from_contents rebuilds the model. The whole value at the path is replaced: other fields of the old Reference such as display or identifier are dropped, and a list-valued path (for example Observation.performer) becomes a single Reference object.
 
 #### Step R4: Apply overrides (CreateTest#apply_create_overrides)
 
 1. Empty create_resource_overrides: the body is returned unchanged.
-2. Otherwise, for each path and value, DynamicValueResolver#resolve_dynamic_values replaces `${Time.now}` with today's date (YYYY-MM-DD) and `${DateTime.now}` with the current timestamp. Unknown tokens are left as is with a warning. SetByPath.set_by_path writes the value. Paths may start with the resource type and use indexes (`name[0].family`). Choice segments are not resolved here: apply_create_overrides passes no datatype, so `medication[x]` would be written as a literal "medication[x]" key. Use the concrete element name, for example `medicationReference`. Only the reference rewrite in Step R3 resolves `[x]`.
+2. Otherwise, for each path and value, DynamicValueResolver#resolve_dynamic_values replaces `${Time.now}` with today's date (YYYY-MM-DD) and `${DateTime.now}` with the current timestamp. Unknown tokens are left as is; the warning goes to the Inferno process's stderr through Kernel#warn, not into the test result. SetByPath.set_by_path writes the value. Paths may start with the resource type and use indexes (`name[0].family`). Choice segments are not resolved here: apply_create_overrides passes no datatype, so `medication[x]` would be written as a literal "medication[x]" key. Use the concrete element name, for example `medicationReference`. Only the reference rewrite in Step R3 resolves `[x]`.
 3. FHIR.from_contents rebuilds the model.
 
 #### Step R5: Send and check (CreateTest#send_create_and_register)
