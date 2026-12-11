@@ -228,6 +228,22 @@ See `config.example.json` and `config.example2.json` for a fully worked example.
 
 ---
 
+## Schema and validation
+
+The config format is described by a JSON Schema in `schema/config.schema.json`, shipped with the gem; its path is `InfernoSuiteGenerator::CONFIG_SCHEMA_PATH`. Generation does not validate against it; run the validator when you want to check a config.
+
+It takes the same ordered list of config paths as `Generator.generate`, deep-merges them, and prints one `<JSON pointer>: <message>` line per error. It exits 0 when the config is valid and 1 otherwise:
+
+```bash
+bundle exec inferno_suite_generator_validate_config config.json overrides.json
+```
+
+From Ruby, `ConfigValidator.validate` returns the same lines as an array, empty when the config is valid:
+
+```ruby
+InfernoSuiteGenerator::ConfigValidator.validate(["config.json", "overrides.json"])
+```
+
 ## Serving fetched resources to FHIRPath Lab
 
 Every generated suite can serve back any FHIR resource a test session received from the server under test, so FHIRPath Lab can load it. The route is `GET /custom/<suite_id>/resources/:session_id/:resource_type/:resource_id` (see `InfernoSuiteGenerator::FetchResourceEndpoint` in [`session_resource_endpoint.rb`](lib/inferno_suite_generator/utils/session_resource_endpoint.rb)).

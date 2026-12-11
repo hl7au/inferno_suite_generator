@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added `configs.generic.questionnaire_usage_tracing` to show questionnaires using each profile.
 - Added `GroupMetadata#find_test` to find a group's tests by kind and details.
 - Made the questionnaire element lists in group descriptions easier to read: the Must Support and "Elements not checked" lists give each item once with the elements it reads, items reading the same elements share a line, paths are grouped under a common prefix, and forms with shared items are listed together with an "Only in" line for the rest.
+- Added `schema/config.schema.json`, a JSON Schema (draft 2020-12) for the generator config, exposed as `InfernoSuiteGenerator::CONFIG_SCHEMA_PATH`.
+- Added `InfernoSuiteGenerator::ConfigValidator.validate(paths)` and the `inferno_suite_generator_validate_config` executable, which deep-merge the given config files in order, as `Generator.generate` does, and report each schema error as `<JSON pointer>: <message>`. The executable exits 1 when there are errors. Generation does not run this validation. Adds `json_schemer` as a runtime dependency.
 
 ### Changed
 

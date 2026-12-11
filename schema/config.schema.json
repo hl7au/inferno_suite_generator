@@ -1,0 +1,760 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/hl7au/inferno_suite_generator/v0.1.0/schema/config.schema.json",
+  "title": "Inferno Suite Generator config",
+  "description": "One config file passed to InfernoSuiteGenerator::Generator.generate. Several files are deep-merged in order, so every key is optional in a single file. The merged config must set ig.id, ig.version, suite.title and configs.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "title": "Schema",
+      "description": "URL of this JSON Schema, for editors and agents. The generator ignores it.",
+      "type": "string",
+      "examples": ["https://raw.githubusercontent.com/hl7au/inferno_suite_generator/v0.1.0/schema/config.schema.json"]
+    },
+    "ig": {
+      "title": "Implementation Guide",
+      "description": "The Implementation Guide the suite tests against.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "IG package id",
+          "description": "Package id of the IG. With version it forms the IG the generated suite's validator loads (id#version), unless suite.rewrite_igs is set. Required in the merged config.",
+          "type": "string",
+          "examples": ["hl7.fhir.au.core"]
+        },
+        "version": {
+          "title": "IG version",
+          "description": "IG version. Used in the validator's IG identifier and, prefixed with v, as the version of the generated suite and groups. Required in the merged config.",
+          "type": "string",
+          "examples": ["2.0.0-draft"]
+        },
+        "name": {
+          "title": "IG name",
+          "description": "Human-readable IG name, shown as the link text in the suite description.",
+          "type": "string",
+          "examples": ["AU Core Implementation Guide"]
+        },
+        "link": {
+          "title": "IG link",
+          "description": "URL of the IG documentation, linked from the suite description.",
+          "type": "string",
+          "examples": ["https://hl7.org.au/fhir/core/2.0.0-draft/index.html"]
+        },
+        "cs_profile_url": {
+          "title": "CapabilityStatement URL",
+          "description": "Canonical URL of the CapabilityStatement that defines the server's resources and searches. Other CapabilityStatements in Bundle files are skipped. The package archive is not filtered: the first CapabilityStatement with a server rest entry is used.",
+          "type": "string",
+          "examples": ["http://hl7.org.au/fhir/core/CapabilityStatement/au-core-responder"]
+        },
+        "cs_version_specific_url": {
+          "title": "CapabilityStatement page",
+          "description": "Web page of the CapabilityStatement, linked from the descriptions of generated tests and groups.",
+          "type": "string",
+          "examples": ["https://hl7.org.au/fhir/core/2.0.0-draft/CapabilityStatement-au-core-responder.html"]
+        },
+        "package_archive_path": {
+          "title": "IG package archive",
+          "description": "Path to the IG package .tgz, relative to the current directory or absolute. Every JSON file in it is loaded. Skipped when the file does not exist. JSON files in lib/<kit>/igs/ are always loaded too.",
+          "type": "string",
+          "examples": ["lib/smart_health_checks_test_kit/igs/0.3.0.tgz"]
+        }
+      }
+    },
+    "suite": {
+      "title": "Suite",
+      "description": "How the generated Inferno suite looks and behaves.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "title": "Suite title",
+          "description": "Suite title. The kit's module name (spaces removed, plus TestKit) and directory (lower case, spaces as underscores, plus _test_kit) are derived from it, and it is removed from profile titles to name groups. Required in the merged config.",
+          "type": "string",
+          "examples": ["AU Core"]
+        },
+        "extra_json_paths": {
+          "title": "Extra FHIR files",
+          "description": "Extra FHIR Bundle files loaded together with the IG package, for example search parameters or StructureDefinitions the package lacks. These are FHIR resources, not config files. Paths are relative to the current directory or absolute; missing files are skipped.",
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "examples": [["search-params.json"]]
+        },
+        "tx_server_url": {
+          "title": "Terminology server",
+          "description": "Terminology server the generated suite's validator uses. The TX_SERVER_URL environment variable overrides it when the suite runs.",
+          "type": "string",
+          "examples": ["https://tx.dev.hl7.org.au/fhir"]
+        },
+        "snomed_edition": {
+          "title": "SNOMED CT edition",
+          "description": "SNOMED CT edition the validator resolves version-less http://snomed.info/sct codes against: an edition SCTID or an alias such as au, us, uk or intl. The SNOMED_EDITION environment variable overrides it when the suite runs. It must be an edition the terminology server carries, or the validator fails every SNOMED lookup and reports valid codes as missing from their value sets.",
+          "type": "string",
+          "default": "au",
+          "examples": ["au"]
+        },
+        "fhirpathlab_url": {
+          "title": "FHIRPath Lab URL",
+          "description": "Base URL of the FHIRPath Lab instance that FHIRPath locations in result messages link to. Its origin is the only one allowed by the CORS rule of the suite's resource route, so it must be the URL testers actually open.",
+          "type": "string",
+          "default": "https://fhirpath-lab.com/FhirPath",
+          "examples": ["https://fhirpath-lab.com/FhirPath"]
+        },
+        "fhirpathlab_serve_resources": {
+          "title": "Serve resources to FHIRPath Lab",
+          "description": "Whether the suite serves a session's fetched resources to FHIRPath Lab and links result messages to it. Set to false to generate a suite without the resource route and without FHIRPath Lab links.",
+          "type": "boolean",
+          "default": true
+        },
+        "links": {
+          "title": "Suite links",
+          "description": "Links shown in the Inferno UI.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/link" },
+          "default": [],
+          "examples": [[{ "label": "Report Issue", "url": "https://github.com/hl7au/au-fhir-core-inferno/issues" }]]
+        },
+        "outer_groups": {
+          "title": "Outer groups",
+          "description": "Hand-written groups added before or after the generated groups.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/outer_group" },
+          "default": []
+        },
+        "extra_imports": {
+          "title": "Extra imports",
+          "description": "Extra Ruby files the generated suite file requires.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/ruby_import" },
+          "default": [],
+          "examples": [[{ "import_type": "relative", "import_path": "../../custom/questionnaire_response_checks" }]]
+        },
+        "groups_order": {
+          "title": "Groups order",
+          "description": "Profile URLs that come first in the generated groups, in this order. Profiles not listed keep their detected order after them.",
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "examples": [["http://hl7.org.au/fhir/core/StructureDefinition/au-core-patient"]]
+        },
+        "validation_message_overrides": {
+          "title": "Validation message overrides",
+          "description": "Rules that change the severity of FHIR validator messages, for example from error to warning. The first matching rule wins. Overrides run before excluded messages are filtered, so both the Messages tab and the pass or fail result use the new severity, and they also apply to nested slice issues. Generation fails when a pattern or location is not a valid regex. Escape regex characters twice in JSON.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/validation_message_override" },
+          "default": [],
+          "examples": [[{
+            "pattern": "The value provided \\('(xml|json|ttl)'\\) was not found in the value set 'MimeType'",
+            "from": ["error"],
+            "to": "warning",
+            "comment": "Known tx server issue"
+          }]]
+        },
+        "rewrite_igs": {
+          "title": "Validator IG",
+          "description": "Replaces the IG the generated suite's validator loads, which is ig.id#ig.version by default. Takes a package id#version or a path to a package .tgz on the validator host.",
+          "type": "string",
+          "examples": ["/home/igs/0.4.0-845469b.tgz"]
+        }
+      }
+    },
+    "constants": {
+      "title": "Constants",
+      "description": "Named values. In profile and resource options, a string value that equals a constant name is replaced by the constant's value.",
+      "type": "object",
+      "propertyNames": {
+        "title": "constant name",
+        "description": "Any name. Dots are part of the name, not nesting.",
+        "type": "string"
+      },
+      "properties": {
+        "default_fhir_server": {
+          "title": "Default FHIR server",
+          "description": "Default value of the suite's FHIR server URL input.",
+          "type": "string",
+          "examples": ["https://fhir.hl7.org.au/aucore/fhir/DEFAULT"]
+        }
+      },
+      "patternProperties": {
+        "^read_ids\\.[a-z][a-z0-9_]*$": {
+          "title": "Read IDs",
+          "description": "Default of the IDs input of a first-class read or search test, as a comma-separated list. The key ends with the resource type in snake case, for example read_ids.practitioner_role.",
+          "type": "string",
+          "examples": ["baratz-toni, irvine-ronny-lawrence"]
+        },
+        "^patch_ids\\.[a-z][a-z0-9_]*$": {
+          "title": "Patch IDs",
+          "description": "Default of the resource ID input of patch tests. The key ends with the resource type in snake case, for example patch_ids.patient.",
+          "type": "string",
+          "examples": ["baratz-toni"]
+        }
+      },
+      "additionalProperties": {
+        "title": "Other constant",
+        "description": "Any value, for example search default values or comparators referred to by name from search_param options."
+      },
+      "examples": [{ "search_default_values.date": ["ge1950-01-01", "le2050-01-01"], "search.comparators": ["gt", "lt", "ge", "le"] }]
+    },
+    "configs": {
+      "title": "Generation options",
+      "description": "Options for the whole IG, per profile and per resource type. Required in the merged config.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "generic": {
+          "title": "Generic options",
+          "description": "Options for the whole IG.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "expectation": {
+              "title": "Search expectations",
+              "description": "CapabilityStatement expectations whose searches get tests. Searches with other expectations are skipped. Leaving it empty means no search tests are generated.",
+              "type": "array",
+              "items": { "$ref": "#/$defs/expectation" },
+              "default": [],
+              "examples": [["SHALL", "SHOULD", "MAY"]]
+            },
+            "search_params_to_ignore": {
+              "title": "Search params to ignore",
+              "description": "Search parameter names that get no tests, alone or in combinations.",
+              "type": "array",
+              "items": { "type": "string" },
+              "default": [],
+              "examples": [["_count", "_sort", "_include"]]
+            },
+            "register_generators": {
+              "title": "Custom generators",
+              "description": "Test generators the kit adds. Each one runs after the built-in generators of its test type.",
+              "type": "array",
+              "items": { "$ref": "#/$defs/custom_generator" },
+              "default": []
+            },
+            "questionnaire_usage_tracing": {
+              "title": "Questionnaire usage tracing",
+              "description": "Trace which SDC questionnaires in the IG use each profile, and add a Used in questionnaires section to the group and to the tests that make the same requests. See documentation/questionnaire_usage_tracing.md.",
+              "type": "boolean",
+              "default": false
+            },
+            "rewrite_profile_url": {
+              "title": "Reference target profiles",
+              "description": "Replaces a reference's target profile URL before reference resolution tests validate the resolved resource, for example to pin a version.",
+              "type": "object",
+              "propertyNames": { "title": "profile URL", "description": "Target profile URL as the IG states it.", "type": "string" },
+              "additionalProperties": {
+                "title": "Replacement profile",
+                "description": "Profile canonical to validate against instead.",
+                "type": "string"
+              },
+              "default": {},
+              "examples": [{ "http://hl7.org.au/fhir/core/StructureDefinition/au-core-patient": "http://hl7.org.au/fhir/core/StructureDefinition/au-core-patient|1.1.0-preview" }]
+            }
+          }
+        },
+        "profiles": {
+          "title": "Profile options",
+          "description": "Options per profile. A profile's value wins over the value for its resource type.",
+          "type": "object",
+          "propertyNames": { "title": "profile URL", "description": "Canonical URL of the profile, without a version.", "type": "string" },
+          "additionalProperties": { "$ref": "#/$defs/profile_options" }
+        },
+        "resources": {
+          "title": "Resource options",
+          "description": "Options for every profile of a resource type. Used when the profile does not set the option.",
+          "type": "object",
+          "propertyNames": { "title": "resource type", "description": "FHIR resource type.", "type": "string" },
+          "additionalProperties": { "$ref": "#/$defs/resource_options" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "expectation": {
+      "type": "string",
+      "enum": ["SHALL", "SHOULD", "MAY", "SHOULD-NOT"]
+    },
+    "string_list": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "link": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "url"],
+      "properties": {
+        "label": { "title": "Label", "description": "Link text.", "type": "string", "examples": ["Report Issue"] },
+        "url": { "title": "URL", "description": "Link target.", "type": "string", "examples": ["https://github.com/hl7au/au-fhir-core-inferno/issues"] }
+      }
+    },
+    "ruby_import": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["import_path"],
+      "properties": {
+        "import_type": {
+          "title": "Import type",
+          "description": "relative emits require_relative; any other value emits require.",
+          "type": "string",
+          "examples": ["relative"]
+        },
+        "import_path": {
+          "title": "Import path",
+          "description": "Path given to require or require_relative. A relative path starts from the generated suite file.",
+          "type": "string",
+          "examples": ["../../custom_groups/missing_data_group"]
+        }
+      }
+    },
+    "outer_group": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["import_path", "group_position", "group_id"],
+      "properties": {
+        "import_type": { "$ref": "#/$defs/ruby_import/properties/import_type" },
+        "import_path": { "$ref": "#/$defs/ruby_import/properties/import_path" },
+        "group_position": {
+          "title": "Position",
+          "description": "Whether the group comes before or after the generated groups.",
+          "type": "string",
+          "enum": ["before", "after"]
+        },
+        "group_id": {
+          "title": "Group id",
+          "description": "Id of the group the suite includes.",
+          "type": "string",
+          "examples": ["au_core_capability_statement"]
+        }
+      }
+    },
+    "severity": {
+      "type": "string",
+      "enum": ["error", "warning", "info"]
+    },
+    "validation_message_override": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pattern", "to"],
+      "properties": {
+        "pattern": {
+          "title": "Message pattern",
+          "description": "Regex matched against the full message, including the ResourceType/id: location: prefix.",
+          "type": "string",
+          "examples": ["was not found in the value set 'MimeType'"]
+        },
+        "to": {
+          "$ref": "#/$defs/severity",
+          "title": "New severity",
+          "description": "Severity the message gets."
+        },
+        "from": {
+          "title": "Current severities",
+          "description": "The rule applies only when the message has one of these severities, given as one value or a list. All severities when absent.",
+          "oneOf": [{ "$ref": "#/$defs/severity" }, { "type": "array", "items": { "$ref": "#/$defs/severity" } }],
+          "examples": [["error"]]
+        },
+        "location": {
+          "title": "Location pattern",
+          "description": "Regex matched against the issue location, a FHIRPath expression. Any location when absent.",
+          "type": "string",
+          "examples": ["^Bundle\\.entry"]
+        },
+        "message_id": {
+          "title": "Message id",
+          "description": "Exact validator messageId the issue must have.",
+          "type": "string",
+          "examples": ["Terminology_TX_NoValid_2_CC"]
+        },
+        "comment": {
+          "title": "Comment",
+          "description": "Notes for readers of the config. Not copied into the generated suite.",
+          "type": "string"
+        }
+      }
+    },
+    "custom_generator": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path_to_generator", "generator_class", "path_to_template", "test_type"],
+      "properties": {
+        "path_to_generator": {
+          "title": "Generator file",
+          "description": "Ruby file that defines the generator, relative to the current directory.",
+          "type": "string",
+          "examples": ["lib/au_core_test_kit/generators/custom_identifier_search/generator.rb"]
+        },
+        "generator_class": {
+          "title": "Generator class",
+          "description": "Fully qualified class name. The generator calls its generate(ig_metadata, base_output_dir, template_path) class method.",
+          "type": "string",
+          "examples": ["InfernoSuiteGenerator::Generator::SpecialIdentifierSearchTestGenerator"]
+        },
+        "path_to_template": {
+          "title": "Template file",
+          "description": "ERB template passed to the generator, relative to the current directory.",
+          "type": "string",
+          "examples": ["lib/au_core_test_kit/generators/custom_identifier_search/template.rb.erb"]
+        },
+        "test_type": {
+          "title": "Test type",
+          "description": "Built-in generators the custom one runs after.",
+          "type": "string",
+          "enum": ["validation", "read", "search"]
+        }
+      }
+    },
+    "skip": {
+      "title": "Skip",
+      "description": "Leave the profile out completely: no metadata, groups or tests.",
+      "type": "boolean",
+      "default": false
+    },
+    "skip_generation": {
+      "title": "Skip generation",
+      "description": "Extract metadata for the profile but generate no group or tests for it.",
+      "type": "boolean",
+      "default": false
+    },
+    "first_class_profile": {
+      "title": "First-class profile",
+      "description": "Test the profile from IDs the tester enters; read_ids constants give the default. read gives the read test an IDs input; search gives the _id search test one. Either value makes _id the first search.",
+      "type": "string",
+      "enum": ["read", "search"]
+    },
+    "forced_initial_search": {
+      "$ref": "#/$defs/string_list",
+      "title": "First search",
+      "description": "Search parameter names of the search that runs first and finds the resources later tests use. When empty, the first search is patient. Ignored for a first-class profile, whose first search is _id.",
+      "default": [],
+      "examples": [["patient", "category"]]
+    },
+    "keep_all_search_results": {
+      "title": "Keep all search results",
+      "description": "Keep the resources of every search for later tests, not only those of the first search.",
+      "type": "boolean",
+      "default": false
+    },
+    "override_executor": {
+      "title": "Search executors",
+      "description": "Replace the method that runs a search test.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "search": {
+          "title": "Search executors",
+          "description": "Method per search, keyed by the name of its first search parameter.",
+          "type": "object",
+          "propertyNames": { "title": "search param name", "description": "Name of the search's first search parameter.", "type": "string" },
+          "additionalProperties": {
+            "title": "Executor",
+            "description": "Name of a method of the search test module.",
+            "type": "string",
+            "default": "run_search_test",
+            "examples": ["run_search_test_with_system"]
+          }
+        }
+      },
+      "default": {}
+    },
+    "register_extractors": {
+      "title": "Custom extractors",
+      "description": "Extractors that replace built-in metadata extraction for the profile.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path_to_extractor", "extractor_class", "extractor_type"],
+        "properties": {
+          "path_to_extractor": {
+            "title": "Extractor file",
+            "description": "Ruby file that defines the extractor, relative to the current directory.",
+            "type": "string",
+            "examples": ["lib/au_core_test_kit/extractors/ms_delete/extractor.rb"]
+          },
+          "extractor_class": {
+            "title": "Extractor class",
+            "description": "Fully qualified class name.",
+            "type": "string",
+            "examples": ["InfernoSuiteGenerator::Generator::MustSupportDeleteExtractor"]
+          },
+          "extractor_type": {
+            "title": "Extractor type",
+            "description": "Metadata the extractor produces. must_support replaces the must support elements.",
+            "type": "string",
+            "enum": ["must_support"]
+          }
+        }
+      },
+      "default": []
+    },
+    "extra_searches": {
+      "title": "Include searches",
+      "description": "_include tests added to existing searches.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "names", "param", "target_resource", "paths"],
+        "properties": {
+          "type": {
+            "title": "Type",
+            "description": "Always include.",
+            "type": "string",
+            "const": "include"
+          },
+          "names": {
+            "$ref": "#/$defs/string_list",
+            "title": "Search",
+            "description": "Search parameter names of the search that gets the _include, in any order.",
+            "examples": [["patient"]]
+          },
+          "param": {
+            "title": "Include parameter",
+            "description": "Search parameter after the resource type in _include, as in MedicationRequest:medication.",
+            "type": "string",
+            "examples": ["medication"]
+          },
+          "target_resource": {
+            "title": "Included resource type",
+            "description": "Resource type the _include returns.",
+            "type": "string",
+            "examples": ["Medication"]
+          },
+          "paths": {
+            "$ref": "#/$defs/string_list",
+            "title": "Reference paths",
+            "description": "Only the first item is read: the top-level element of the resource that holds the reference to the included resource.",
+            "examples": [["medicationReference"]]
+          }
+        }
+      },
+      "default": []
+    },
+    "create_resource_overrides": {
+      "title": "Create overrides",
+      "description": "Values set on the resource body before a create request is sent. ${Time.now} and ${DateTime.now} are replaced when the test runs.",
+      "type": "object",
+      "propertyNames": { "title": "element path", "description": "Path of the element to set.", "type": "string" },
+      "additionalProperties": { "title": "Value", "description": "Any JSON value." },
+      "default": {},
+      "examples": [{ "dateAsserted": "${Time.now}" }]
+    },
+    "resources_to_create_filter": {
+      "title": "Create filter",
+      "description": "FHIRPath expression. Create and update tests only use example resources for which it returns a result.",
+      "type": "string",
+      "examples": ["MedicationStatement.medicationCodeableConcept.exists()"]
+    },
+    "filter_set": {
+      "title": "Validation filter",
+      "description": "The validation test only validates resources that match one of the lists. A resource matches a list when every FHIRPath expression in it returns the given value as its first result.",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["expression", "value"],
+          "properties": {
+            "expression": { "title": "Expression", "description": "FHIRPath expression.", "type": "string", "examples": ["Observation.code.coding.code"] },
+            "value": { "title": "Value", "description": "Value the first result must equal.", "examples": ["8867-4"] }
+          }
+        }
+      },
+      "default": [],
+      "examples": [[[{ "expression": "Observation.code.coding.code", "value": "8867-4" }]]]
+    },
+    "fixed_values_to_search": {
+      "$ref": "#/$defs/string_list",
+      "title": "Fixed-value searches",
+      "description": "Searches that use any of these parameters take their values from the search definition (default_values or values fixed by the profile) instead of from resources found earlier.",
+      "default": [],
+      "examples": [["code"]]
+    },
+    "exclude_elements_from_must_support": {
+      "$ref": "#/$defs/string_list",
+      "title": "Excluded must support elements",
+      "description": "Must support element paths the must support test ignores.",
+      "default": [],
+      "examples": [["Observation.value[x]"]]
+    },
+    "exclude_slices_from_must_support": {
+      "$ref": "#/$defs/string_list",
+      "title": "Excluded must support slices",
+      "description": "Must support slices the must support test ignores, by slice id with or without the resource type prefix.",
+      "default": [],
+      "examples": [["Observation.component:systolic"]]
+    },
+    "slice_discriminator_default_value": {
+      "title": "Slice discriminator values",
+      "description": "Turns must support slices into value slices with the given values, for slices whose discriminator the generator cannot read.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["slice_id", "value"],
+        "properties": {
+          "slice_id": { "title": "Slice id", "description": "Element id of the slice.", "type": "string", "examples": ["Observation.component:systolic"] },
+          "value": {
+            "title": "Discriminator values",
+            "description": "Path and value pairs a resource element must have to belong to the slice.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["path", "value"],
+              "properties": {
+                "path": { "title": "Path", "description": "Path inside the sliced element.", "type": "string", "examples": ["code.coding.code"] },
+                "value": { "title": "Value", "description": "A value or a list of values.", "examples": ["8480-6"] }
+              }
+            }
+          }
+        }
+      },
+      "default": []
+    },
+    "search_multiple_or_and_by_target_resource": {
+      "$ref": "#/$defs/string_list",
+      "title": "Target resource multiple OR/AND",
+      "description": "Search parameter names of the search whose multiple OR and AND tests use values from the referenced resources. Must equal the search's names exactly.",
+      "default": [],
+      "examples": [["practitioner"]]
+    },
+    "search": {
+      "title": "Search options",
+      "description": "Extra search behaviour.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "test_medication_inclusion": {
+          "title": "Medication inclusion",
+          "description": "When results reference external Medication resources, repeat the search with _include=<resource type>:medication.",
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "default_values": {
+      "title": "Default values",
+      "description": "Values for the search definition, replacing values taken from the profile: a list, or the name of a constant that holds one. Used where a search does not take values from resources found earlier, such as fixed-value, multiple OR and status searches.",
+      "oneOf": [{ "$ref": "#/$defs/string_list" }, { "type": "string" }],
+      "default": [],
+      "examples": ["search_default_values.datetime"]
+    },
+    "expectation_change": {
+      "title": "Expectation change",
+      "description": "Changes the expectation of the search whose first parameter has this name, but only when the IG gives it the from expectation. The merged config must set both from and to.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "from": { "$ref": "#/$defs/expectation", "title": "From", "description": "Expectation the IG gives." },
+        "to": { "$ref": "#/$defs/expectation", "title": "To", "description": "Expectation to use instead." }
+      }
+    },
+    "comparators": {
+      "title": "Comparators",
+      "description": "Comparators tested as SHALL: a list, or the name of a constant that holds one. Others keep their expectation from the IG.",
+      "oneOf": [{ "$ref": "#/$defs/string_list" }, { "type": "string" }],
+      "default": [],
+      "examples": ["search.comparators"]
+    },
+    "multiple_or_expectation": {
+      "$ref": "#/$defs/expectation",
+      "title": "Multiple OR expectation",
+      "description": "Expectation of the multiple OR test, instead of the one in the IG."
+    },
+    "multiple_and_expectation": {
+      "$ref": "#/$defs/expectation",
+      "title": "Multiple AND expectation",
+      "description": "Expectation of the multiple AND test, instead of the one in the IG."
+    },
+    "profile_search_param": {
+      "title": "Search param options",
+      "description": "Options per search parameter. comparators, multiple_or_expectation and multiple_and_expectation are only read for resource types.",
+      "type": "object",
+      "propertyNames": { "title": "search param id", "description": "SearchParameter id for default_values, search parameter name for expectation_change.", "type": "string" },
+      "additionalProperties": {
+        "title": "Options for one search parameter",
+        "description": "Options for one search parameter.",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "default_values": { "$ref": "#/$defs/default_values" },
+          "expectation_change": { "$ref": "#/$defs/expectation_change" }
+        }
+      }
+    },
+    "resource_search_param": {
+      "title": "Search param options",
+      "description": "Options per search parameter.",
+      "type": "object",
+      "propertyNames": { "title": "search param id", "description": "SearchParameter id, or the search parameter name for expectation_change.", "type": "string" },
+      "additionalProperties": {
+        "title": "Options for one search parameter",
+        "description": "Options for one search parameter.",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "default_values": { "$ref": "#/$defs/default_values" },
+          "expectation_change": { "$ref": "#/$defs/expectation_change" },
+          "comparators": { "$ref": "#/$defs/comparators" },
+          "multiple_or_expectation": { "$ref": "#/$defs/multiple_or_expectation" },
+          "multiple_and_expectation": { "$ref": "#/$defs/multiple_and_expectation" }
+        }
+      }
+    },
+    "profile_options": {
+      "title": "Options for one profile",
+      "description": "Options for one profile.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "skip": { "$ref": "#/$defs/skip" },
+        "skip_generation": { "$ref": "#/$defs/skip_generation" },
+        "first_class_profile": { "$ref": "#/$defs/first_class_profile" },
+        "forced_initial_search": { "$ref": "#/$defs/forced_initial_search" },
+        "keep_all_search_results": { "$ref": "#/$defs/keep_all_search_results" },
+        "override_executor": { "$ref": "#/$defs/override_executor" },
+        "register_extractors": { "$ref": "#/$defs/register_extractors" },
+        "extra_searches": { "$ref": "#/$defs/extra_searches" },
+        "search_param": { "$ref": "#/$defs/profile_search_param" },
+        "search_multiple_or_and_by_target_resource": { "$ref": "#/$defs/search_multiple_or_and_by_target_resource" },
+        "search": { "$ref": "#/$defs/search" },
+        "fixed_values_to_search": { "$ref": "#/$defs/fixed_values_to_search" },
+        "create_resource_overrides": { "$ref": "#/$defs/create_resource_overrides" },
+        "resources_to_create_filter": { "$ref": "#/$defs/resources_to_create_filter" },
+        "filter_set": { "$ref": "#/$defs/filter_set" },
+        "exclude_elements_from_must_support": { "$ref": "#/$defs/exclude_elements_from_must_support" },
+        "exclude_slices_from_must_support": { "$ref": "#/$defs/exclude_slices_from_must_support" },
+        "slice_discriminator_default_value": { "$ref": "#/$defs/slice_discriminator_default_value" }
+      }
+    },
+    "resource_options": {
+      "title": "Options for one resource type",
+      "description": "Options for every profile of one resource type.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "skip": { "$ref": "#/$defs/skip" },
+        "skip_generation": { "$ref": "#/$defs/skip_generation" },
+        "first_class_profile": { "$ref": "#/$defs/first_class_profile" },
+        "forced_initial_search": { "$ref": "#/$defs/forced_initial_search" },
+        "keep_all_search_results": { "$ref": "#/$defs/keep_all_search_results" },
+        "override_executor": { "$ref": "#/$defs/override_executor" },
+        "register_extractors": { "$ref": "#/$defs/register_extractors" },
+        "extra_searches": { "$ref": "#/$defs/extra_searches" },
+        "search_param": { "$ref": "#/$defs/resource_search_param" },
+        "search_multiple_or_and_by_target_resource": { "$ref": "#/$defs/search_multiple_or_and_by_target_resource" },
+        "search": { "$ref": "#/$defs/search" },
+        "fixed_values_to_search": { "$ref": "#/$defs/fixed_values_to_search" },
+        "create_resource_overrides": { "$ref": "#/$defs/create_resource_overrides" },
+        "resources_to_create_filter": { "$ref": "#/$defs/resources_to_create_filter" },
+        "filter_set": { "$ref": "#/$defs/filter_set" },
+        "exclude_elements_from_must_support": { "$ref": "#/$defs/exclude_elements_from_must_support" },
+        "exclude_slices_from_must_support": { "$ref": "#/$defs/exclude_slices_from_must_support" },
+        "slice_discriminator_default_value": { "$ref": "#/$defs/slice_discriminator_default_value" }
+      }
+    }
+  }
+}

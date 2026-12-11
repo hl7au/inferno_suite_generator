@@ -1,4 +1,5 @@
 {
+  "$schema": "https://raw.githubusercontent.com/hl7au/inferno_suite_generator/v0.1.0/schema/config.schema.json",
   "ig": {
     "id": "csiro.fhir.au.smartforms",
     "version": "0.3.0-draft",
