@@ -16,13 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added `configs.generic.questionnaire_usage_tracing` to show questionnaires using each profile.
 - Added `GroupMetadata#find_test` to find a group's tests by kind and details.
 - Made the questionnaire element lists in group descriptions easier to read: the Must Support and "Elements not checked" lists give each item once with the elements it reads, items reading the same elements share a line, paths are grouped under a common prefix, and forms with shared items are listed together with an "Only in" line for the rest.
-- Added `schema/config.schema.json`, a JSON Schema (draft 2020-12) for the generator config, exposed as `InfernoSuiteGenerator::CONFIG_SCHEMA_PATH`. It lists the keys the code reads, with types, defaults, enums and examples, and is the source of the configuration key reference in `README.md`.
-- Added `json_schemer` as a runtime dependency, used to validate the config against that schema.
-- Added `rake schema:readme`, which writes the generated key reference between the `config-schema` markers in `README.md`, and `rake schema:check`, which fails when that section is out of date. `rake test` runs the check first.
+- Added `schema/config.schema.json`, a JSON Schema (draft 2020-12) for the generator config, exposed as `InfernoSuiteGenerator::CONFIG_SCHEMA_PATH`.
+- Added `InfernoSuiteGenerator::ConfigValidator.validate(paths)` and the `inferno_suite_generator_validate_config` executable, which deep-merge the given config files in order, as `Generator.generate` does, and report each schema error as `<JSON pointer>: <message>`. The executable exits 1 when there are errors. Generation does not run this validation. Adds `json_schemer` as a runtime dependency.
 
 ### Changed
 
-- **Breaking:** the deep-merged config is now validated against the schema, along with the required `ig.id`, `ig.version`, `suite.title` and `configs`. Unknown keys and wrong types make generation fail with an `ArgumentError` that lists every error with its JSON pointer. Configs that carry keys the code never read must remove them: `extra_searches` entries with `type: "search"` (and their `params`), `must_support.remove_elements`, `slice_discriminator_default_value[].discriminator_path`, `search_param.<id>.extra_tests_with`, `suite_module_name`, `module_name_prefix` and `test_id_prefix`. `extra_searches` include entries now need `names`, for example `"names": ["patient"]`.
 - Tightened the `inferno_core` dependency to `~> 1.4`, `>= 1.4.1`: validation message overrides rely on the validator issue pipeline introduced in the 1.4 series.
 - Relaxed `required_ruby_version` from `= 3.3.6` to `>= 3.3.6, < 3.4` so consumers can run any Ruby 3.3 patch release. Development, CI and the Docker image now use Ruby 3.3.12.
 
@@ -39,7 +37,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - FHIRPath Lab links can now load the linked resource: generated suites wrap the `GET /custom/<suite_id>/resources/:session_id/:resource_type/:resource_id` route in `InfernoSuiteGenerator::FhirpathLabCors`, which answers the browser's `OPTIONS` preflight and sets `Access-Control-Allow-Origin` (with `Vary: Origin`) for the origin of `suite.fhirpathlab_url`. Test kits must regenerate their suites to pick this up.
 - Resources served to FHIRPath Lab are no longer kept forever ([#53](https://github.com/hl7au/inferno_suite_generator/issues/53)). The route now reads them from the response bodies inferno-core already logs for the session (`InfernoSuiteGenerator::SessionResourceFinder`), so they disappear when the host deletes the session.
 - `GeneratorConfigKeeper` no longer leaks config between instances in the same process.
-- The configuration key reference in `README.md` is corrected: `extra_json_paths` holds extra FHIR resource files rather than configs, the `fhirpathlab_url` default is `https://fhirpath-lab.com/FhirPath`, and there is no `FHIRPATHLAB_URL` environment variable (the constant is set from `suite.fhirpathlab_url`).
 
 ## [0.2.0] - 2026-07-07
 
