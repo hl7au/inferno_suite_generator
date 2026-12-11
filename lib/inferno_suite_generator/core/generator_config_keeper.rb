@@ -2,7 +2,6 @@
 
 require "json"
 require "deep_merge"
-require "json_schemer"
 require_relative "config/getters"
 require_relative "config/extractors"
 require_relative "config/generators"
@@ -10,8 +9,6 @@ require_relative "config/constants"
 require_relative "config/utils"
 
 module InfernoSuiteGenerator
-  CONFIG_SCHEMA_PATH = File.expand_path("../../../schema/config.schema.json", File.dirname(__FILE__))
-
   class Generator
     # Manages configuration for the InfernoSuiteGenerator
     #
@@ -96,18 +93,10 @@ module InfernoSuiteGenerator
       end
 
       def validate_config
-        errors = JSONSchemer.schema(merged_config_schema).validate(@config).map do |error|
-          "- #{error["data_pointer"].empty? ? "(root)" : error["data_pointer"]}: #{error["error"]}"
-        end
-        raise ArgumentError, "Invalid configuration:\n#{errors.join("\n")}" if errors.any?
-      end
+        required_sections = %w[ig suite configs]
 
-      def merged_config_schema
-        JSON.parse(File.read(CONFIG_SCHEMA_PATH)).tap do |schema|
-          schema["required"] = %w[ig suite configs]
-          schema["properties"]["ig"]["required"] = %w[id version]
-          schema["properties"]["suite"]["required"] = %w[title]
-          schema["$defs"]["expectation_change"]["required"] = %w[from to]
+        required_sections.each do |section|
+          raise ArgumentError, "Missing required configuration section: #{section}" unless @config.key?(section)
         end
       end
     end

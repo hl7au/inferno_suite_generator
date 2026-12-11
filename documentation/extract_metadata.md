@@ -45,8 +45,6 @@ The inputs come from eight configurable places:
 | 7 | Force the first search | configs.profiles.PROFILE_URL.forced_initial_search or configs.resources.RESOURCE_TYPE.forced_initial_search | [] (then ["patient"]) |
 | 8 | Custom must-support extractor | configs.profiles.PROFILE_URL.register_extractors or configs.resources.RESOURCE_TYPE.register_extractors | [] |
 
-The [README key reference](../README.md#key-reference) describes each config key.
-
 For rows 5 to 8, resolve_value checks the profile key first and falls back to the resource key. A string value that names an entry in the top-level constants section is replaced by that entry. The nested extractors read more keys. They are listed in Step 5.
 
 The output is an IGMetadata instance. Internally it holds:

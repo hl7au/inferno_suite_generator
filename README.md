@@ -99,7 +99,7 @@ Internally, the project is organised as:
 
 ## Configuration overview
 
-The generator is driven by one or more JSON configuration files. You always pass an **array of config paths**; if there is only a single file it is still wrapped in an array.
+The generator is driven by one or more JSON configuration files. You always pass an **array of config paths**; if there is only a single file it is still wrapped in an array, and when multiple are given they are **deep‑merged in order** (later overrides earlier).
 
 There are two example configurations in the project root:
 - `config.example.json`
@@ -113,262 +113,136 @@ At a high level, a config file contains:
 - **`configs.profiles`** – per‑profile overrides
 - **`configs.resources`** – per‑resource overrides (by FHIR resource type)
 
-### Schema and validation
+### IG section
 
-[`schema/config.schema.json`](schema/config.schema.json) is a JSON Schema (draft 2020-12) for one config file. It ships in the gem, and `InfernoSuiteGenerator::CONFIG_SCHEMA_PATH` gives its path. Point a config file at it with `$schema` so editors and agents can check and complete it:
+- **`id`**: Implementation Guide ID
+- **`version`**: IG version
+- **`name`**: Human‑readable name
+- **`link`**: IG documentation URL
+- **`cs_profile_url`**: CapabilityStatement profile URL
+- **`cs_version_specific_url`**: Version‑specific CapabilityStatement URL
 
-```json
-{
-  "$schema": "https://raw.githubusercontent.com/hl7au/inferno_suite_generator/v0.1.0/schema/config.schema.json"
-}
-```
+### Suite section
 
-Every key is optional in a single file, because override files are partial. The generator validates the **merged** config against the schema and also requires `ig.id`, `ig.version`, `suite.title` and `configs`. Unknown keys, wrong types and values outside an enum fail generation with an `ArgumentError` that lists every error with its JSON pointer. Enums are case-sensitive. `null` is rejected wherever the schema names a type; only free-form values (other constants, `create_resource_overrides`, `filter_set` and slice values) accept it. A `null` over a value an earlier file set never reaches validation, because the merge drops it.
+- **`title`**: Test suite title (also used to derive Ruby module names and paths)
+- **`extra_json_paths`**: Additional JSON configs to merge
+- **`tx_server_url`**: Terminology server URL used by generated tests
+- **`snomed_edition`**: SNOMED CT edition the validator resolves version-less `http://snomed.info/sct` codes against, emitted as `cliContext.snomedCT`. An edition SCTID, or an alias such as `au`, `us`, `uk`, `intl`. Defaults to `au`. Must match an edition the configured `tx_server_url` actually carries: the validator otherwise fails every SNOMED lookup with "A definition for CodeSystem 'http://snomed.info/sct' version 'null' could not be found" and then reports valid codes as absent from their value sets.
+- **`fhirpathlab_url`**: Base URL of a [FHIRPath Lab](https://fhirpath-lab.com/) instance used to turn FHIRPath locations in result messages into interactive debugging links (see [Linking FHIRPath locations to FHIRPath Lab](#linking-fhirpath-locations-to-fhirpath-lab)). Defaults to `https://fhirpath-lab.com/`. Overridable per deployment via the `FHIRPATHLAB_URL` env var.
+- **`fhirpathlab_serve_resources`**: Whether the suite serves a session's fetched resources to FHIRPath Lab (see [Serving fetched resources to FHIRPath Lab](#serving-fetched-resources-to-fhirpath-lab)). Defaults to `true`. Set to `false` to generate a suite without the FHIRPath Lab integration: no resource route and no FHIRPath Lab links in result messages.
+- **`links`**: Links shown in the Inferno UI (e.g. “Report Issue”, “IG Documentation”)
+- **`outer_groups`**: Extra groups to include before/after generated groups:
+    - `import_type`
+    - `import_path`
+    - `group_position` (`before` / `after`)
+    - `group_id`
+- **`groups_order`**: Array of profile URLs controlling the order of `groups` in the generated `metadata.yml`. Profiles listed here are placed first, in the given order; any remaining profiles not listed keep their existing (auto-detected) relative order and are appended afterward.
+- **`validation_message_overrides`**: Array of rules that change the severity of FHIR validator messages (for example `error` → `warning`). Each rule has:
+    - `pattern` (required): regex matched against the full formatted message, including the `ResourceType/id: location:` prefix
+    - `to` (required): new severity, `error`, `warning` or `info`
+    - `from` (optional): array of severities; the rule only applies when the current severity is one of them
+    - `location` (optional): regex matched against the issue location (FHIRPath)
+    - `message_id` (optional): exact match on the validator `messageId`
+    - `comment` (optional): documentation only, not emitted into the generated suite
 
-Module names and paths are derived from `suite.title`. `suite_module_name`, `module_name_prefix` and `test_id_prefix` are not config keys, and the schema rejects them.
+  The first matching rule wins. Overrides run before `exclude_message` filtering, so both the Messages tab and the pass/fail result use the new severity, and they also apply to nested slice issues. Rules are validated at generation time (invalid regex or severity raises). Remember to escape regex metacharacters in JSON (`\\(`, `\\.`).
 
-### How values are combined
+  ```json
+  "validation_message_overrides": [
+    {
+      "pattern": "The value provided \\('(xml|json|ttl)'\\) was not found in the value set 'MimeType'",
+      "from": ["error"],
+      "to": "warning",
+      "comment": "Known tx server issue"
+    }
+  ]
+  ```
 
-- **Files** are deep-merged in the order given. Objects merge key by key, and a later file's value replaces an earlier one. Arrays are concatenated and de-duplicated, so a later file can add items but not remove them. `null` never overrides a value.
-- **Profile and resource options**: for each profile, the generator reads an option from `configs.profiles.<profile URL>` first, then from `configs.resources.<resource type>`, then uses the default. Only a missing value, `null` or `false` falls through, so `false` on a profile does not turn off `true` on its resource type.
-- **Constants**: when a profile or resource option's value is a string that names a key in `constants`, the constant's value is used instead. This is how `search_param` `default_values` and `comparators` share lists such as `"search_default_values.datetime"`.
+> **Note**: Module names and paths are derived from `suite.title`. You do **not** need to set `suite_module_name`, `module_name_prefix`, `test_id_prefix` or explicit code paths.
 
-### Key reference
+### Constants section
 
-Generated from the schema by `rake schema:readme`; do not edit it by hand.
+- **`default_fhir_server`**: Default FHIR server URL used in inputs
+- **`read_ids.<resource>`**: Default IDs for first‑class read/search tests (e.g. `read_ids.patient`)
+- **`patch_ids.<resource>`**: Default IDs for patch tests
+- **`search_default_values.*`**: Named sets of default values for date/datetime/code search params
+- **`search.comparators`**: Allowed comparators for date/datetime params (`gt`, `lt`, `ge`, `le`, etc.)
 
-<!-- config-schema:start -->
-- **ig** (object): The Implementation Guide the suite tests against.
-  - **id** (string): Package id of the IG. With version it forms the IG the generated suite's validator loads (id#version), unless suite.rewrite_igs is set. Required in the merged config.
-    - Example: `"hl7.fhir.au.core"`
-  - **version** (string): IG version. Used in the validator's IG identifier and, prefixed with v, as the version of the generated suite and groups. Required in the merged config.
-    - Example: `"2.0.0-draft"`
-  - **name** (string): Human-readable IG name, shown as the link text in the suite description.
-    - Example: `"AU Core Implementation Guide"`
-  - **link** (string): URL of the IG documentation, linked from the suite description.
-    - Example: `"https://hl7.org.au/fhir/core/2.0.0-draft/index.html"`
-  - **cs_profile_url** (string): Canonical URL of the CapabilityStatement that defines the server's resources and searches. Other CapabilityStatements in Bundle files are skipped. The package archive is not filtered: the first CapabilityStatement with a server rest entry is used.
-    - Example: `"http://hl7.org.au/fhir/core/CapabilityStatement/au-core-responder"`
-  - **cs_version_specific_url** (string): Web page of the CapabilityStatement, linked from the descriptions of generated tests and groups.
-    - Example: `"https://hl7.org.au/fhir/core/2.0.0-draft/CapabilityStatement-au-core-responder.html"`
-  - **package_archive_path** (string): Path to the IG package .tgz, relative to the current directory or absolute. Every JSON file in it is loaded. Skipped when the file does not exist. JSON files in lib/\<kit>/igs/ are always loaded too.
-    - Example: `"lib/smart_health_checks_test_kit/igs/0.3.0.tgz"`
-- **suite** (object): How the generated Inferno suite looks and behaves.
-  - **title** (string): Suite title. The kit's module name (spaces removed, plus TestKit) and directory (lower case, spaces as underscores, plus _test_kit) are derived from it, and it is removed from profile titles to name groups. Required in the merged config.
-    - Example: `"AU Core"`
-  - **extra_json_paths** (array of string, default: `[]`): Extra FHIR Bundle files loaded together with the IG package, for example search parameters or StructureDefinitions the package lacks. These are FHIR resources, not config files. Paths are relative to the current directory or absolute; missing files are skipped.
-    - Example: `["search-params.json"]`
-  - **tx_server_url** (string): Terminology server the generated suite's validator uses. The TX_SERVER_URL environment variable overrides it when the suite runs.
-    - Example: `"https://tx.dev.hl7.org.au/fhir"`
-  - **snomed_edition** (string, default: `"au"`): SNOMED CT edition the validator resolves version-less http://snomed.info/sct codes against: an edition SCTID or an alias such as au, us, uk or intl. The SNOMED_EDITION environment variable overrides it when the suite runs. It must be an edition the terminology server carries, or the validator fails every SNOMED lookup and reports valid codes as missing from their value sets.
-    - Example: `"au"`
-  - **fhirpathlab_url** (string, default: `"https://fhirpath-lab.com/FhirPath"`): Base URL of the FHIRPath Lab instance that FHIRPath locations in result messages link to. Its origin is the only one allowed by the CORS rule of the suite's resource route, so it must be the URL testers actually open.
-    - Example: `"https://fhirpath-lab.com/FhirPath"`
-  - **fhirpathlab_serve_resources** (boolean, default: `true`): Whether the suite serves a session's fetched resources to FHIRPath Lab and links result messages to it. Set to false to generate a suite without the resource route and without FHIRPath Lab links.
-  - **links** (array of object, default: `[]`): Links shown in the Inferno UI.
-    - Example: `[{"label":"Report Issue","url":"https://github.com/hl7au/au-fhir-core-inferno/issues"}]`
-    - **label** (string, required): Link text.
-      - Example: `"Report Issue"`
-    - **url** (string, required): Link target.
-      - Example: `"https://github.com/hl7au/au-fhir-core-inferno/issues"`
-  - **outer_groups** (array of object, default: `[]`): Hand-written groups added before or after the generated groups.
-    - **import_type** (string): relative emits require_relative; any other value emits require.
-      - Example: `"relative"`
-    - **import_path** (string, required): Path given to require or require_relative. A relative path starts from the generated suite file.
-      - Example: `"../../custom_groups/missing_data_group"`
-    - **group_position** (string, required, one of: `"before"`, `"after"`): Whether the group comes before or after the generated groups.
-    - **group_id** (string, required): Id of the group the suite includes.
-      - Example: `"au_core_capability_statement"`
-  - **extra_imports** (array of object, default: `[]`): Extra Ruby files the generated suite file requires.
-    - Example: `[{"import_type":"relative","import_path":"../../custom/questionnaire_response_checks"}]`
-    - **import_type** (string): relative emits require_relative; any other value emits require.
-      - Example: `"relative"`
-    - **import_path** (string, required): Path given to require or require_relative. A relative path starts from the generated suite file.
-      - Example: `"../../custom_groups/missing_data_group"`
-  - **groups_order** (array of string, default: `[]`): Profile URLs that come first in the generated groups, in this order. Profiles not listed keep their detected order after them.
-    - Example: `["http://hl7.org.au/fhir/core/StructureDefinition/au-core-patient"]`
-  - **validation_message_overrides** (array of object, default: `[]`): Rules that change the severity of FHIR validator messages, for example from error to warning. The first matching rule wins. Overrides run before excluded messages are filtered, so both the Messages tab and the pass or fail result use the new severity, and they also apply to nested slice issues. Generation fails when a pattern or location is not a valid regex. Escape regex characters twice in JSON.
-    - Example: `[{"pattern":"The value provided \\('(xml|json|ttl)'\\) was not found in the value set 'MimeType'","from":["error"],"to":"warning","comment":"Known tx server issue"}]`
-    - **pattern** (string, required): Regex matched against the full message, including the ResourceType/id: location: prefix.
-      - Example: `"was not found in the value set 'MimeType'"`
-    - **to** (string, required, one of: `"error"`, `"warning"`, `"info"`): Severity the message gets.
-    - **from** (string or array of string, one of: `"error"`, `"warning"`, `"info"`): The rule applies only when the message has one of these severities, given as one value or a list. All severities when absent.
-      - Example: `["error"]`
-    - **location** (string): Regex matched against the issue location, a FHIRPath expression. Any location when absent.
-      - Example: `"^Bundle\\.entry"`
-    - **message_id** (string): Exact validator messageId the issue must have.
-      - Example: `"Terminology_TX_NoValid_2_CC"`
-    - **comment** (string): Notes for readers of the config. Not copied into the generated suite.
-  - **rewrite_igs** (string): Replaces the IG the generated suite's validator loads, which is ig.id#ig.version by default. Takes a package id#version or a path to a package .tgz on the validator host.
-    - Example: `"/home/igs/0.4.0-845469b.tgz"`
-- **constants** (object): Named values. In profile and resource options, a string value that equals a constant name is replaced by the constant's value.
-  - Example: `{"search_default_values.date":["ge1950-01-01","le2050-01-01"],"search.comparators":["gt","lt","ge","le"]}`
-  - **default_fhir_server** (string): Default value of the suite's FHIR server URL input.
-    - Example: `"https://fhir.hl7.org.au/aucore/fhir/DEFAULT"`
-  - **keys matching `^read_ids\.[a-z][a-z0-9_]*$`** (string): Default of the IDs input of a first-class read or search test, as a comma-separated list. The key ends with the resource type in snake case, for example read_ids.practitioner_role.
-    - Example: `"baratz-toni, irvine-ronny-lawrence"`
-  - **keys matching `^patch_ids\.[a-z][a-z0-9_]*$`** (string): Default of the resource ID input of patch tests. The key ends with the resource type in snake case, for example patch_ids.patient.
-    - Example: `"baratz-toni"`
-  - **\<constant name>** (any): Any value, for example search default values or comparators referred to by name from search_param options. Key: Any name. Dots are part of the name, not nesting.
-- **configs** (object): Options for the whole IG, per profile and per resource type. Required in the merged config.
-  - **generic** (object): Options for the whole IG.
-    - **expectation** (array of string, one of: `"SHALL"`, `"SHOULD"`, `"MAY"`, `"SHOULD-NOT"`, default: `[]`): CapabilityStatement expectations whose searches get tests. Searches with other expectations are skipped. Leaving it empty means no search tests are generated.
-      - Example: `["SHALL","SHOULD","MAY"]`
-    - **search_params_to_ignore** (array of string, default: `[]`): Search parameter names that get no tests, alone or in combinations.
-      - Example: `["_count","_sort","_include"]`
-    - **register_generators** (array of object, default: `[]`): Test generators the kit adds. Each one runs after the built-in generators of its test type.
-      - **path_to_generator** (string, required): Ruby file that defines the generator, relative to the current directory.
-        - Example: `"lib/au_core_test_kit/generators/custom_identifier_search/generator.rb"`
-      - **generator_class** (string, required): Fully qualified class name. The generator calls its generate(ig_metadata, base_output_dir, template_path) class method.
-        - Example: `"InfernoSuiteGenerator::Generator::SpecialIdentifierSearchTestGenerator"`
-      - **path_to_template** (string, required): ERB template passed to the generator, relative to the current directory.
-        - Example: `"lib/au_core_test_kit/generators/custom_identifier_search/template.rb.erb"`
-      - **test_type** (string, required, one of: `"validation"`, `"read"`, `"search"`): Built-in generators the custom one runs after.
-    - **questionnaire_usage_tracing** (boolean, default: `false`): Trace which SDC questionnaires in the IG use each profile, and add a Used in questionnaires section to the group and to the tests that make the same requests. See documentation/questionnaire_usage_tracing.md.
-    - **rewrite_profile_url** (object, default: `{}`): Replaces a reference's target profile URL before reference resolution tests validate the resolved resource, for example to pin a version.
-      - Example: `{"http://hl7.org.au/fhir/core/StructureDefinition/au-core-patient":"http://hl7.org.au/fhir/core/StructureDefinition/au-core-patient|1.1.0-preview"}`
-      - **\<profile URL>** (string): Profile canonical to validate against instead. Key: Target profile URL as the IG states it.
-  - **profiles** (object): Options per profile. A profile's value wins over the value for its resource type.
-    - **\<profile URL>** (object): Options for one profile. Key: Canonical URL of the profile, without a version.
-      - **skip** (boolean, default: `false`): Leave the profile out completely: no metadata, groups or tests.
-      - **skip_generation** (boolean, default: `false`): Extract metadata for the profile but generate no group or tests for it.
-      - **first_class_profile** (string, one of: `"read"`, `"search"`): Test the profile from IDs the tester enters; read_ids constants give the default. read gives the read test an IDs input; search gives the _id search test one. Either value makes _id the first search.
-      - **forced_initial_search** (array of string, default: `[]`): Search parameter names of the search that runs first and finds the resources later tests use. When empty, the first search is patient. Ignored for a first-class profile, whose first search is _id.
-        - Example: `["patient","category"]`
-      - **keep_all_search_results** (boolean, default: `false`): Keep the resources of every search for later tests, not only those of the first search.
-      - **override_executor** (object, default: `{}`): Replace the method that runs a search test.
-        - **search** (object): Method per search, keyed by the name of its first search parameter.
-          - **\<search param name>** (string, default: `"run_search_test"`): Name of a method of the search test module. Key: Name of the search's first search parameter.
-            - Example: `"run_search_test_with_system"`
-      - **register_extractors** (array of object, default: `[]`): Extractors that replace built-in metadata extraction for the profile.
-        - **path_to_extractor** (string, required): Ruby file that defines the extractor, relative to the current directory.
-          - Example: `"lib/au_core_test_kit/extractors/ms_delete/extractor.rb"`
-        - **extractor_class** (string, required): Fully qualified class name.
-          - Example: `"InfernoSuiteGenerator::Generator::MustSupportDeleteExtractor"`
-        - **extractor_type** (string, required, one of: `"must_support"`): Metadata the extractor produces. must_support replaces the must support elements.
-      - **extra_searches** (array of object, default: `[]`): _include tests added to existing searches.
-        - **type** (string, required, always `"include"`): Always include.
-        - **names** (array of string, required): Search parameter names of the search that gets the _include, in any order.
-          - Example: `["patient"]`
-        - **param** (string, required): Search parameter after the resource type in _include, as in MedicationRequest:medication.
-          - Example: `"medication"`
-        - **target_resource** (string, required): Resource type the _include returns.
-          - Example: `"Medication"`
-        - **paths** (array of string, required): Only the first item is read: the top-level element of the resource that holds the reference to the included resource.
-          - Example: `["medicationReference"]`
-      - **search_param** (object): Options per search parameter. comparators, multiple_or_expectation and multiple_and_expectation are only read for resource types.
-        - **\<search param id>** (object): Options for one search parameter. Key: SearchParameter id for default_values, search parameter name for expectation_change.
-          - **default_values** (array of string or string, default: `[]`): Values for the search definition, replacing values taken from the profile: a list, or the name of a constant that holds one. Used where a search does not take values from resources found earlier, such as fixed-value, multiple OR and status searches.
-            - Example: `"search_default_values.datetime"`
-          - **expectation_change** (object): Changes the expectation of the search whose first parameter has this name, but only when the IG gives it the from expectation. The merged config must set both from and to.
-            - **from** (string, one of: `"SHALL"`, `"SHOULD"`, `"MAY"`, `"SHOULD-NOT"`): Expectation the IG gives.
-            - **to** (string, one of: `"SHALL"`, `"SHOULD"`, `"MAY"`, `"SHOULD-NOT"`): Expectation to use instead.
-      - **search_multiple_or_and_by_target_resource** (array of string, default: `[]`): Search parameter names of the search whose multiple OR and AND tests use values from the referenced resources. Must equal the search's names exactly.
-        - Example: `["practitioner"]`
-      - **search** (object): Extra search behaviour.
-        - **test_medication_inclusion** (boolean, default: `false`): When results reference external Medication resources, repeat the search with _include=\<resource type>:medication.
-      - **fixed_values_to_search** (array of string, default: `[]`): Searches that use any of these parameters take their values from the search definition (default_values or values fixed by the profile) instead of from resources found earlier.
-        - Example: `["code"]`
-      - **create_resource_overrides** (object, default: `{}`): Values set on the resource body before a create request is sent. ${Time.now} and ${DateTime.now} are replaced when the test runs.
-        - Example: `{"dateAsserted":"${Time.now}"}`
-        - **\<element path>** (any): Any JSON value. Key: Path of the element to set.
-      - **resources_to_create_filter** (string): FHIRPath expression. Create and update tests only use example resources for which it returns a result.
-        - Example: `"MedicationStatement.medicationCodeableConcept.exists()"`
-      - **filter_set** (array of array of object, default: `[]`): The validation test only validates resources that match one of the lists. A resource matches a list when every FHIRPath expression in it returns the given value as its first result.
-        - Example: `[[{"expression":"Observation.code.coding.code","value":"8867-4"}]]`
-        - **expression** (string, required): FHIRPath expression.
-          - Example: `"Observation.code.coding.code"`
-        - **value** (any, required): Value the first result must equal.
-          - Example: `"8867-4"`
-      - **exclude_elements_from_must_support** (array of string, default: `[]`): Must support element paths the must support test ignores.
-        - Example: `["Observation.value[x]"]`
-      - **exclude_slices_from_must_support** (array of string, default: `[]`): Must support slices the must support test ignores, by slice id with or without the resource type prefix.
-        - Example: `["Observation.component:systolic"]`
-      - **slice_discriminator_default_value** (array of object, default: `[]`): Turns must support slices into value slices with the given values, for slices whose discriminator the generator cannot read.
-        - **slice_id** (string, required): Element id of the slice.
-          - Example: `"Observation.component:systolic"`
-        - **value** (array of object, required): Path and value pairs a resource element must have to belong to the slice.
-          - **path** (string, required): Path inside the sliced element.
-            - Example: `"code.coding.code"`
-          - **value** (any, required): A value or a list of values.
-            - Example: `"8480-6"`
-  - **resources** (object): Options for every profile of a resource type. Used when the profile does not set the option.
-    - **\<resource type>** (object): Options for every profile of one resource type. Key: FHIR resource type.
-      - **skip** (boolean, default: `false`): Leave the profile out completely: no metadata, groups or tests.
-      - **skip_generation** (boolean, default: `false`): Extract metadata for the profile but generate no group or tests for it.
-      - **first_class_profile** (string, one of: `"read"`, `"search"`): Test the profile from IDs the tester enters; read_ids constants give the default. read gives the read test an IDs input; search gives the _id search test one. Either value makes _id the first search.
-      - **forced_initial_search** (array of string, default: `[]`): Search parameter names of the search that runs first and finds the resources later tests use. When empty, the first search is patient. Ignored for a first-class profile, whose first search is _id.
-        - Example: `["patient","category"]`
-      - **keep_all_search_results** (boolean, default: `false`): Keep the resources of every search for later tests, not only those of the first search.
-      - **override_executor** (object, default: `{}`): Replace the method that runs a search test.
-        - **search** (object): Method per search, keyed by the name of its first search parameter.
-          - **\<search param name>** (string, default: `"run_search_test"`): Name of a method of the search test module. Key: Name of the search's first search parameter.
-            - Example: `"run_search_test_with_system"`
-      - **register_extractors** (array of object, default: `[]`): Extractors that replace built-in metadata extraction for the profile.
-        - **path_to_extractor** (string, required): Ruby file that defines the extractor, relative to the current directory.
-          - Example: `"lib/au_core_test_kit/extractors/ms_delete/extractor.rb"`
-        - **extractor_class** (string, required): Fully qualified class name.
-          - Example: `"InfernoSuiteGenerator::Generator::MustSupportDeleteExtractor"`
-        - **extractor_type** (string, required, one of: `"must_support"`): Metadata the extractor produces. must_support replaces the must support elements.
-      - **extra_searches** (array of object, default: `[]`): _include tests added to existing searches.
-        - **type** (string, required, always `"include"`): Always include.
-        - **names** (array of string, required): Search parameter names of the search that gets the _include, in any order.
-          - Example: `["patient"]`
-        - **param** (string, required): Search parameter after the resource type in _include, as in MedicationRequest:medication.
-          - Example: `"medication"`
-        - **target_resource** (string, required): Resource type the _include returns.
-          - Example: `"Medication"`
-        - **paths** (array of string, required): Only the first item is read: the top-level element of the resource that holds the reference to the included resource.
-          - Example: `["medicationReference"]`
-      - **search_param** (object): Options per search parameter.
-        - **\<search param id>** (object): Options for one search parameter. Key: SearchParameter id, or the search parameter name for expectation_change.
-          - **default_values** (array of string or string, default: `[]`): Values for the search definition, replacing values taken from the profile: a list, or the name of a constant that holds one. Used where a search does not take values from resources found earlier, such as fixed-value, multiple OR and status searches.
-            - Example: `"search_default_values.datetime"`
-          - **expectation_change** (object): Changes the expectation of the search whose first parameter has this name, but only when the IG gives it the from expectation. The merged config must set both from and to.
-            - **from** (string, one of: `"SHALL"`, `"SHOULD"`, `"MAY"`, `"SHOULD-NOT"`): Expectation the IG gives.
-            - **to** (string, one of: `"SHALL"`, `"SHOULD"`, `"MAY"`, `"SHOULD-NOT"`): Expectation to use instead.
-          - **comparators** (array of string or string, default: `[]`): Comparators tested as SHALL: a list, or the name of a constant that holds one. Others keep their expectation from the IG.
-            - Example: `"search.comparators"`
-          - **multiple_or_expectation** (string, one of: `"SHALL"`, `"SHOULD"`, `"MAY"`, `"SHOULD-NOT"`): Expectation of the multiple OR test, instead of the one in the IG.
-          - **multiple_and_expectation** (string, one of: `"SHALL"`, `"SHOULD"`, `"MAY"`, `"SHOULD-NOT"`): Expectation of the multiple AND test, instead of the one in the IG.
-      - **search_multiple_or_and_by_target_resource** (array of string, default: `[]`): Search parameter names of the search whose multiple OR and AND tests use values from the referenced resources. Must equal the search's names exactly.
-        - Example: `["practitioner"]`
-      - **search** (object): Extra search behaviour.
-        - **test_medication_inclusion** (boolean, default: `false`): When results reference external Medication resources, repeat the search with _include=\<resource type>:medication.
-      - **fixed_values_to_search** (array of string, default: `[]`): Searches that use any of these parameters take their values from the search definition (default_values or values fixed by the profile) instead of from resources found earlier.
-        - Example: `["code"]`
-      - **create_resource_overrides** (object, default: `{}`): Values set on the resource body before a create request is sent. ${Time.now} and ${DateTime.now} are replaced when the test runs.
-        - Example: `{"dateAsserted":"${Time.now}"}`
-        - **\<element path>** (any): Any JSON value. Key: Path of the element to set.
-      - **resources_to_create_filter** (string): FHIRPath expression. Create and update tests only use example resources for which it returns a result.
-        - Example: `"MedicationStatement.medicationCodeableConcept.exists()"`
-      - **filter_set** (array of array of object, default: `[]`): The validation test only validates resources that match one of the lists. A resource matches a list when every FHIRPath expression in it returns the given value as its first result.
-        - Example: `[[{"expression":"Observation.code.coding.code","value":"8867-4"}]]`
-        - **expression** (string, required): FHIRPath expression.
-          - Example: `"Observation.code.coding.code"`
-        - **value** (any, required): Value the first result must equal.
-          - Example: `"8867-4"`
-      - **exclude_elements_from_must_support** (array of string, default: `[]`): Must support element paths the must support test ignores.
-        - Example: `["Observation.value[x]"]`
-      - **exclude_slices_from_must_support** (array of string, default: `[]`): Must support slices the must support test ignores, by slice id with or without the resource type prefix.
-        - Example: `["Observation.component:systolic"]`
-      - **slice_discriminator_default_value** (array of object, default: `[]`): Turns must support slices into value slices with the given values, for slices whose discriminator the generator cannot read.
-        - **slice_id** (string, required): Element id of the slice.
-          - Example: `"Observation.component:systolic"`
-        - **value** (array of object, required): Path and value pairs a resource element must have to belong to the slice.
-          - **path** (string, required): Path inside the sliced element.
-            - Example: `"code.coding.code"`
-          - **value** (any, required): A value or a list of values.
-            - Example: `"8480-6"`
-<!-- config-schema:end -->
+These constants can be referred to from profile/resource configs, allowing you to centralise and reuse values.
 
-### IGs without a CapabilityStatement
+### Configs – generic section
+
+- **`expectation`**: Allowed expectation levels (e.g. `["SHALL", "SHOULD", "MAY"]`)
+- **`search_params_to_ignore`**: Search parameters to ignore when generating tests (e.g. `["_sort"]`)
+- **`register_generators`**: Custom generators to load, each with:
+    - `path_to_generator`
+    - `generator_class`
+    - `path_to_template`
+    - `test_type` (e.g. `"search"`)
+- **`questionnaire_usage_tracing`**: Set to `true` to trace which SDC questionnaires in the IG use each profile, and add a "Used in questionnaires" section to the tests that make the same requests and to the group. Off by default. See [Questionnaire usage tracing](documentation/questionnaire_usage_tracing.md)
 
 When the IG has **no CapabilityStatement** (e.g. AU PS, IPS), groups are built automatically from every profile `StructureDefinition` found in the loaded IG resources (`kind = "resource"` and `derivation = "constraint"`), grouped by resource type. This is only consulted when `ig_resources.cs_resources` is empty — IGs that publish a CapabilityStatement are unaffected, and no config is needed to opt in. Because there's no CapabilityStatement to source them from, groups built this way have no interactions, operations, or searches — only must‑support elements, mandatory elements, terminology bindings, and references. If the IG has neither a CapabilityStatement nor any profile StructureDefinitions, no groups are generated and a warning is logged.
+
+### Configs – profiles section
+
+Keyed by **profile URL**; lets you tune or override behavior for specific profiles:
+
+- **`keep_all_search_results`**: Keep all search results in Inferno scratch
+- **`skip`**: Skip this profile entirely (metadata extraction and generation)
+- **`skip_generation`**: Skip generation only (tests/groups/suite), while still keeping metadata extraction
+- **`first_class_profile`**: Mark as first‑class `read` or `search`
+- **`override_executor.search.<param>`**: Swap executors for specific search parameters
+- **`forced_initial_search`**: Force initial search params (e.g. `["patient", "code"]`)
+- **`register_extractors`**: Register custom extractors with:
+    - `path_to_extractor`
+    - `extractor_class`
+    - `extractor_type` (e.g. `"must_support"`)
+- **`extra_searches`**: Describe additional searches to generate, such as:
+    - `{ "type": "search", "params": ["_id"] }`
+    - `{ "type": "include", "param": "medication", "target_resource": "Medication", "paths": ["medicationReference"] }`
+- **`search_param.<id>`**: Per‑search‑parameter options:
+    - `default_values` (constant key or explicit list)
+    - `multiple_and_expectation` / `multiple_or_expectation`
+    - `comparators`
+    - `expectation_change` (e.g. `{ "from": "SHALL", "to": "SHOULD" }`)
+- **`create_resource_overrides`**: Map of FHIRPath → value applied to the resource body before a create request is sent.
+  Values support `${Time.now}` and `${DateTime.now}` tokens (resolved at test runtime), e.g.:
+  ```json
+  "create_resource_overrides": { "dateAsserted": "${Time.now}" }
+  ```
+- **`must_support.remove_elements`**: Optional rules for trimming must‑support elements
+- **`slice_discriminator_default_value`**: Defaults for value‑type slice discriminators; an array of objects with:
+    - `slice_id`
+    - optional `discriminator_path`
+    - `value`: array of `{ "path": "...", "value": ... }`, where inner `value` may be scalar or an array
+
+### Configs – resources section
+
+Keyed by FHIR **resource type** (e.g. `"Observation"`, `"MedicationRequest"`). Options largely mirror the profile‑level settings, but apply to all profiles of that resource type:
+
+- All options from **profiles** (other than the URL key), including `skip` and `skip_generation`
+- **`search_multiple_or_and_by_target_resource`**: Configure multi‑OR/AND behavior for target‑resource params
+- **`search.test_medication_inclusion`**: Enable special include tests for Medication where applicable
 
 See `config.example.json` and `config.example2.json` for a fully worked example.
 
 ---
+
+## Schema and validation
+
+The config format is described by a JSON Schema in `schema/config.schema.json`, shipped with the gem; its path is `InfernoSuiteGenerator::CONFIG_SCHEMA_PATH`. Generation does not validate against it; run the validator when you want to check a config.
+
+It takes the same ordered list of config paths as `Generator.generate`, deep-merges them, and prints one `<JSON pointer>: <message>` line per error. It exits 0 when the config is valid and 1 otherwise:
+
+```bash
+bundle exec inferno_suite_generator_validate_config config.json overrides.json
+```
+
+From Ruby, `ConfigValidator.validate` returns the same lines as an array, empty when the config is valid:
+
+```ruby
+InfernoSuiteGenerator::ConfigValidator.validate(["config.json", "overrides.json"])
+```
 
 ## Serving fetched resources to FHIRPath Lab
 
@@ -384,7 +258,7 @@ The suite stores nothing of its own. The route reads the response bodies inferno
 
 Anyone who knows the session id can read these resources, which is the same access inferno-core gives to the session's request log.
 
-To turn this off, set `suite.fhirpathlab_serve_resources` to `false` in the config file and regenerate the suite. The generated suite then defines no `FHIRPATHLAB_URL` constant and registers no `/resources` route, so result messages are not linked to FHIRPath Lab at all.
+To turn this off, set `suite.fhirpathlab_serve_resources` to `false` in the config file and regenerate the suite. The generated suite then defines no `FHIRPATHLAB_URL` and registers no `/resources` route, so result messages are not linked to FHIRPath Lab at all.
 
 FHIRPath Lab fetches the resource from the browser, so the `GET` route is CORS-enabled for exactly one origin: that of `fhirpathlab_url` (see `InfernoSuiteGenerator::FhirpathLabCors` in [`fhirpath_lab_cors.rb`](lib/inferno_suite_generator/utils/fhirpath_lab_cors.rb)). A request from that origin gets `Access-Control-Allow-Origin` (plus `Vary: Origin`), and the route answers the `OPTIONS` preflight allowing `GET` with the `Accept` and `Cache-Control` headers. The origin must match exactly, so `fhirpathlab_url` has to be the URL testers actually open.
 
@@ -408,7 +282,7 @@ Patient/123: [Patient.name[0].given](https://fhirpath-lab.com?expression=...&eng
 
 This is a general-purpose patch: it applies to any message text passing through `add_message` (validator issues, `perform_additional_validation` results, custom test messages, etc.) — not just a specific validator code path — so long as the text matches the `<ResourceType>/<resource_id>: <path>: <detail>` pattern.
 
-The `resource=` parameter points at this suite's [resource route](#serving-fetched-resources-to-fhirpath-lab). Linking is applied when the suite defines the `FHIRPATHLAB_URL` constant (set from `suite.fhirpathlab_url`; there is no environment variable for it) and the message belongs to a test session; otherwise messages are left untouched. A suite generated with `suite.fhirpathlab_serve_resources` set to `false` does not define `FHIRPATHLAB_URL`.
+The `resource=` parameter points at this suite's [resource route](#serving-fetched-resources-to-fhirpath-lab). Linking is applied when the suite defines `FHIRPATHLAB_URL` and the message belongs to a test session; otherwise messages are left untouched. A suite generated with `suite.fhirpathlab_serve_resources` set to `false` does not define `FHIRPATHLAB_URL`.
 
 ---
 
@@ -516,12 +390,11 @@ bin/setup
 This installs dependencies and prepares the project. You can then use:
 
 - `bin/console` – interactive Ruby console with the gem loaded
-- `bundle exec rake schema:readme` – regenerate the README key reference after changing `schema/config.schema.json`; `rake test` runs `rake schema:check`, which fails when the two differ
 
 ### Ruby and dependencies
 
 - This gem supports **Ruby 3.3** from 3.3.6 onward (`>= 3.3.6, < 3.4`; see `inferno_suite_generator.gemspec`). Development and CI use the version in `.ruby-version`.
-- Dependencies include `deep_merge`, `inferno_core`, `json_schemer` and `jsonpath`; see the gemspec for exact versions.
+- Dependencies include `deep_merge`, `inferno_core`, and `jsonpath`; see the gemspec for exact versions.
 
 ### Project structure (internal)
 
