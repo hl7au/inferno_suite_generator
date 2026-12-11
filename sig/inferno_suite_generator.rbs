@@ -14,6 +14,12 @@ module InfernoSuiteGenerator
   VERSION: String
   CONFIG_SCHEMA_PATH: String
 
+  module ConfigValidator
+    def self.validate: (Array[String] paths) -> Array[String]
+    def self.merge: (Array[String] paths) -> Hash[untyped, untyped]
+    def self.merged_config_schema: () -> Hash[String, untyped]
+  end
+
   module DynamicValueResolver
     TOKEN_PATTERN: Regexp
     TOKEN_RESOLVERS: Hash[String, ^() -> String]
@@ -39,7 +45,6 @@ module InfernoSuiteGenerator
       def initialize: (String config_file_path) -> void
       def load_config: () -> void
       def validate_config: () -> void
-      def merged_config_schema: () -> Hash[String, untyped]
       def reload: () -> Hash[String, untyped]
       def suite_module_name: () -> String
       def module_directory: () -> String

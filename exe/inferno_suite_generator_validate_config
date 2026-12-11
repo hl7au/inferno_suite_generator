@@ -1,0 +1,15 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "inferno_suite_generator/config_validator"
+
+abort "Usage: inferno_suite_generator_validate_config <config.json>..." if ARGV.empty?
+
+begin
+  errors = InfernoSuiteGenerator::ConfigValidator.validate(ARGV)
+rescue SystemCallError, JSON::ParserError => e
+  abort e.message
+end
+
+puts errors
+exit 1 if errors.any?
