@@ -113,6 +113,12 @@ At a high level, a config file contains:
 - **`configs.profiles`** – per‑profile overrides
 - **`configs.resources`** – per‑resource overrides (by FHIR resource type)
 
+### How values are combined
+
+- **Files** are deep-merged in the order given. Objects merge key by key, and a later file's value replaces an earlier one. Arrays are concatenated and de-duplicated, so a later file can add items but not remove them. `null` never overrides a value.
+- **Profile and resource options**: for each profile, the generator reads an option from `configs.profiles.<profile URL>` first, then from `configs.resources.<resource type>`, then uses the default. Only a missing value, `null` or `false` falls through, so `false` on a profile does not turn off `true` on its resource type.
+- **Constants**: when a profile or resource option's value is a string that names a key in `constants`, the constant's value is used instead. This is how `search_param` `default_values` and `comparators` share lists such as `"search_default_values.datetime"`.
+
 ### IG section
 
 - **`id`**: Implementation Guide ID
@@ -125,10 +131,10 @@ At a high level, a config file contains:
 ### Suite section
 
 - **`title`**: Test suite title (also used to derive Ruby module names and paths)
-- **`extra_json_paths`**: Additional JSON configs to merge
+- **`extra_json_paths`**: Extra FHIR Bundle files loaded together with the IG package, for example search parameters or StructureDefinitions the package lacks. These are FHIR resources, not config files. Paths are relative to the current directory or absolute; missing files are skipped.
 - **`tx_server_url`**: Terminology server URL used by generated tests
 - **`snomed_edition`**: SNOMED CT edition the validator resolves version-less `http://snomed.info/sct` codes against, emitted as `cliContext.snomedCT`. An edition SCTID, or an alias such as `au`, `us`, `uk`, `intl`. Defaults to `au`. Must match an edition the configured `tx_server_url` actually carries: the validator otherwise fails every SNOMED lookup with "A definition for CodeSystem 'http://snomed.info/sct' version 'null' could not be found" and then reports valid codes as absent from their value sets.
-- **`fhirpathlab_url`**: Base URL of a [FHIRPath Lab](https://fhirpath-lab.com/) instance used to turn FHIRPath locations in result messages into interactive debugging links (see [Linking FHIRPath locations to FHIRPath Lab](#linking-fhirpath-locations-to-fhirpath-lab)). Defaults to `https://fhirpath-lab.com/`. Overridable per deployment via the `FHIRPATHLAB_URL` env var.
+- **`fhirpathlab_url`**: Base URL of a [FHIRPath Lab](https://fhirpath-lab.com/) instance used to turn FHIRPath locations in result messages into interactive debugging links (see [Linking FHIRPath locations to FHIRPath Lab](#linking-fhirpath-locations-to-fhirpath-lab)). Defaults to `https://fhirpath-lab.com/FhirPath`.
 - **`fhirpathlab_serve_resources`**: Whether the suite serves a session's fetched resources to FHIRPath Lab (see [Serving fetched resources to FHIRPath Lab](#serving-fetched-resources-to-fhirpath-lab)). Defaults to `true`. Set to `false` to generate a suite without the FHIRPath Lab integration: no resource route and no FHIRPath Lab links in result messages.
 - **`links`**: Links shown in the Inferno UI (e.g. “Report Issue”, “IG Documentation”)
 - **`outer_groups`**: Extra groups to include before/after generated groups:
@@ -258,7 +264,7 @@ The suite stores nothing of its own. The route reads the response bodies inferno
 
 Anyone who knows the session id can read these resources, which is the same access inferno-core gives to the session's request log.
 
-To turn this off, set `suite.fhirpathlab_serve_resources` to `false` in the config file and regenerate the suite. The generated suite then defines no `FHIRPATHLAB_URL` and registers no `/resources` route, so result messages are not linked to FHIRPath Lab at all.
+To turn this off, set `suite.fhirpathlab_serve_resources` to `false` in the config file and regenerate the suite. The generated suite then defines no `FHIRPATHLAB_URL` constant and registers no `/resources` route, so result messages are not linked to FHIRPath Lab at all.
 
 FHIRPath Lab fetches the resource from the browser, so the `GET` route is CORS-enabled for exactly one origin: that of `fhirpathlab_url` (see `InfernoSuiteGenerator::FhirpathLabCors` in [`fhirpath_lab_cors.rb`](lib/inferno_suite_generator/utils/fhirpath_lab_cors.rb)). A request from that origin gets `Access-Control-Allow-Origin` (plus `Vary: Origin`), and the route answers the `OPTIONS` preflight allowing `GET` with the `Accept` and `Cache-Control` headers. The origin must match exactly, so `fhirpathlab_url` has to be the URL testers actually open.
 
@@ -282,7 +288,7 @@ Patient/123: [Patient.name[0].given](https://fhirpath-lab.com?expression=...&eng
 
 This is a general-purpose patch: it applies to any message text passing through `add_message` (validator issues, `perform_additional_validation` results, custom test messages, etc.) — not just a specific validator code path — so long as the text matches the `<ResourceType>/<resource_id>: <path>: <detail>` pattern.
 
-The `resource=` parameter points at this suite's [resource route](#serving-fetched-resources-to-fhirpath-lab). Linking is applied when the suite defines `FHIRPATHLAB_URL` and the message belongs to a test session; otherwise messages are left untouched. A suite generated with `suite.fhirpathlab_serve_resources` set to `false` does not define `FHIRPATHLAB_URL`.
+The `resource=` parameter points at this suite's [resource route](#serving-fetched-resources-to-fhirpath-lab). Linking is applied when the suite defines the `FHIRPATHLAB_URL` constant (set from `suite.fhirpathlab_url`; there is no environment variable for it) and the message belongs to a test session; otherwise messages are left untouched. A suite generated with `suite.fhirpathlab_serve_resources` set to `false` does not define `FHIRPATHLAB_URL`.
 
 ---
 
