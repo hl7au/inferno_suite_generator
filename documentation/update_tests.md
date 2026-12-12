@@ -141,7 +141,57 @@ BasicTestGenerator#generate (basic_test_generator.rb:116-126), once per rendered
 
 ### Runtime
 
-To be written.
+The run block of each test calls the executor named in the [naming table](#1-what): perform_update_test for UPDATE, perform_update_new_test for UPDATE_CREATE.
+
+Everything below runs inside that run block. `resource`, `response`, `url`, `scratch`, `fhir_update`, `fhir_search` and the assert helpers come from Inferno. After each fhir_update, `resource` is the resource in the response body, not the body that was sent, and it is nil when the response has no body.
+
+#### UPDATE test (perform_update_test)
+
+##### Step U0: Entry point
+
+UpdateTest#perform_update_test ([update_test.rb:27-57](../lib/inferno_suite_generator/test_modules/update_test.rb)) first calls normalized_data (update_test.rb:76-89), which builds the whole list of PUTs, then sends them one by one. Steps U1 to U3 build the list, so their skips happen before any PUT.
+
+##### Step U1: Collect references (ReferenceInitializer#initiate_references_keeper)
+
+normalized_data calls initiate_references_keeper (update_test.rb:77), the same code as CREATE [Step R1](create_tests.md#step-r1-collect-references-referenceinitializerinitiate_references_keeper). This test declares no references_mapping_input, so the keeper holds only ids from the server search or ids an earlier test put there.
+
+##### Step U2: Pick the ids (BasicTest#available_resource_id_list)
+
+available_resource_id_list ([basic_test.rb:45-54](../lib/inferno_suite_generator/test_modules/basic_test.rb)) returns the ids to update; normalized_data removes duplicates with uniq.
+
+1. The ids of the resources in scratch[:teardown_candidates] whose resourceType is the test's type. CREATE and UPDATE_CREATE tests that ran earlier put them there. All of them are used, with no limit.
+2. If there are none, the first 10 ids of scratch[:resource_ids][TYPE]: the ids of the demodata.yml examples plus ids that earlier read and search tests registered. A PUT to an id the server has replaces that resource. A PUT to a demodata id the server lacks creates the resource if the server supports update as create, and is rejected otherwise. A resource created this way is not registered for teardown and stays on the server.
+3. An empty list: `skip "Can't find ID of resource TYPE for UPDATE"` (basic_test.rb:51), for example "Can't find ID of resource Patient for UPDATE".
+
+##### Step U3: Build the bodies (UpdateTest#normalized_data)
+
+For each id, in order:
+
+1. UpdateTest#resource_payload_arr_for_input (update_test.rb:99-104) takes the bodies from BasicTest#resource_body_by_resource_type, with the same profile selection and warnings as CREATE [Step R2](create_tests.md#step-r2-pick-a-body-basictestresource_payload_for_input). resources_to_create_filter is not applied: every body of the type is used.
+2. No body: `skip "No TYPE resource provided for update test"` (UpdateTest#skip_message, update_test.rb:119-121). Each body goes through BasicTest#parse_fhir_resource, which turns an exception into a skip with "Can't create resource from provided data: MESSAGE".
+3. Each body goes through update_resource_by_references, the same code as CREATE [Step R3](create_tests.md#step-r3-rewrite-references-createtesthelpersupdate_resource_by_references), and its id is set to the target id.
+4. The entry stores the id, the body and attempt, the 1-based position of the body in the list. attempt starts again at 1 for each id.
+
+The list holds every body for every id: with 3 ids and 2 bodies it has 6 entries, ordered id 1 body 1, id 1 body 2, id 2 body 1 and so on. create_resource_overrides is not applied.
+
+##### Step U4: Send and check (fhir_update)
+
+For each entry, in list order (update_test.rb:31-54):
+
+1. fhir_update(body, id) sends `PUT [base]/TYPE/id`.
+2. The entry passes when all four conditions hold:
+   1. The status is 200 (EXPECTED_UPDATE_STATUS, update_test.rb:40). 201 and 204 do not count.
+   2. The response has a meta.versionId, and its integer value (to_i) is greater than the versionId remembered from the previous PUT. A non-numeric versionId counts as 0.
+   3. attempt is greater than 1, so the entry is not the first body for its id.
+   4. The id is the same as the id of the previous PUT.
+3. The first entry that passes ends the loop and the test passes. The remaining PUTs are not sent.
+4. Otherwise the test remembers the id and the response's versionId (0 when the response has none, for example after a 204) and goes on with the next entry.
+
+When no entry passes, the test fails with "Resource version was not updated or status was not 200." (update_test.rb:56). It does not say which condition failed; read the PUTs in the request log.
+
+As a result, the first PUT to each id only sets the baseline version and its status is not checked. The test can pass only when demodata.yml has at least two bodies of the type. A PUT that creates a missing demodata id (201) followed by a PUT that updates it (200, higher versionId) also passes.
+
+perform_update_test calls neither register_teardown_candidate nor register_resource_id, so nothing it sends or creates is registered for teardown.
 
 ## 4. Diagrams
 
