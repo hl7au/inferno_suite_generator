@@ -228,6 +228,19 @@ Both do nothing when the response has no body. UpdateTestGenerator.generate adds
 
 The test passes when the status is 201.
 
+## Known quirks
+
+The runtime behaves as described above, but some of it differs from what the code or the FHIR specification suggests. These problems are recorded in issue vjfd and not fixed yet. File references are relative to lib/inferno_suite_generator/.
+
+1. The UPDATE test accepts only status 200 (test_modules/update_test.rb:40). The module comment (update_test.rb:10-16) says 200, 201 and 204 are supported, and FHIR allows 204 for an update.
+2. UpdateTest#assert_update_success (update_test.rb:106-111), which accepts 200 and 204, is never called.
+3. UpdateTest#error_message (update_test.rb:123-126) always says "Expected 201, 200 or 204", although the UPDATE_CREATE test accepts only 201 and the UPDATE test only 200. The string also holds a raw newline and indentation.
+4. The UPDATE test passes only on an attempt greater than 1 against the same id (update_test.rb:44-47), so demodata.yml needs at least two bodies of the type. With one body the test always fails with "Resource version was not updated or status was not 200.", not with a skip.
+5. With no teardown candidates of the type, available_resource_id_list (test_modules/basic_test.rb:45-54) falls back to the first 10 ids in scratch[:resource_ids], so the UPDATE test overwrites data that was on the server before the run and never restores it. See the warning at the top of this page.
+6. create_resource_overrides is applied in neither test. Only CreateTest#apply_create_overrides (test_modules/create_test.rb:40-48) uses it, and update.rb.erb does not define it.
+7. resources_to_create_filter applies to the UPDATE_CREATE test, through resource_payload_for_input, but not to the UPDATE test, whose resource_payload_arr_for_input (update_test.rb:99-104) uses every body.
+8. Both tests call initiate_references_keeper (update_test.rb:72 and 77), but references_mapping_input is declared only for the UPDATE_CREATE test (generators/update_test_generator.rb:81-83), so the UPDATE test cannot take references from the user.
+
 ## 4. Diagrams
 
 To be written.
