@@ -322,7 +322,7 @@ sequenceDiagram
     else keeper already holds references
         T-->>T: early return, mapping ignored
     end
-    T->>T: resource_payload_for_input, first body passing resources_to_create_filter
+    T->>T: resource_payload_for_input,<br/>first body passing resources_to_create_filter
     alt no body passes
         T-->>T: skip No TYPE resource provided for update test
     else body found
@@ -332,7 +332,7 @@ sequenceDiagram
         T->>S: PUT TYPE/UUID body
         S-->>T: status and resource
         alt status 201
-            T->>SC: register_teardown_candidate, teardown_candidates
+            T->>SC: register_teardown_candidate, teardown_candidates<br/>both skipped when the response has no body
             T->>SC: register_resource_id, resource_ids
         else any other status
             T-->>T: fail Response status is STATUS. Expected 201, 200 or 204
@@ -361,7 +361,7 @@ flowchart LR
     end
     subgraph SCR["scratch, shared by the tests of a run"]
         S1["teardown_candidates"]
-        S2["resource_ids<br/>seeded from demodata.yml"]
+        S2["resource_ids<br/>seeded from demodata.yml,<br/>also filled by CREATE, read, search"]
     end
 
     D3 --> S2
