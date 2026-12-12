@@ -82,7 +82,62 @@ The two tests differ only in these values, all set in UpdateTestGenerator (updat
 
 ### Generation
 
-To be written.
+#### Step G0: Entry point
+
+1. Generator#generate calls generate_update_tests after generate_create_tests and before generate_patch_tests ([lib/inferno_suite_generator.rb:55-57](../lib/inferno_suite_generator.rb)).
+2. Generator#generate_update_tests calls UpdateTestGenerator.generate(ig_metadata, base_output_dir) (lib/inferno_suite_generator.rb:168-170). Unlike CreateTestGenerator.generate, it takes no ig_resources.
+
+#### Step G1: Loop over groups and skip
+
+UpdateTestGenerator.generate ([update_test_generator.rb:19-27](../lib/inferno_suite_generator/generators/update_test_generator.rb)) walks ig_metadata.groups and skips a group when either rule holds:
+
+1. Config skip: Registry.get(:config_keeper).exclude_resource?(group.profile_url, group.resource) is truthy. It checks skip_generation, then skip, under configs.profiles.PROFILE_URL and configs.resources.RESOURCE_TYPE (generators.rb:43-46).
+2. No update interaction: UpdateTestGenerator.update_interaction(group) (update_test_generator.rb:29-31) finds no entry in group.interactions with code "update". The expectation (SHALL, SHOULD, MAY) does not matter; any declared update gets a test.
+
+A skipped group gets neither test, even if its CapabilityStatement entry sets updateCreate to true. For every other group:
+
+1. The UPDATE test is always rendered: UpdateTestGenerator.new(group, base_output_dir, ig_metadata, "UPDATE").generate (update_test_generator.rb:24).
+2. The UPDATE_CREATE test is rendered only when UpdateTestGenerator.update_create_supported(group) is true, that is, when group_metadata.update_create == true (update_test_generator.rb:25 and 33-35).
+
+group_metadata.update_create and group_metadata.update_create_expectation come from the IG's CapabilityStatement, read by GroupMetadataExtractor ([group_metadata_extractor.rb:196-208](../lib/inferno_suite_generator/extractors/group_metadata_extractor.rb)):
+
+| Value | Source | Default |
+|-------|--------|---------|
+| update_create | updateCreate of the resource's rest.resource entry | false |
+| update_create_expectation | the capabilitystatement-expectation extension on updateCreate, read with FHIRPath from the raw CapabilityStatement | "MAY", also when the raw CapabilityStatement is missing |
+| expectation of the update interaction | the first extension of the interaction (group_metadata_extractor.rb:184-194) | "SHALL" |
+
+metadata.yml leaves out update_create and update_create_expectation when update_create is not true (GroupMetadata#omitted_attributes, group_metadata.rb:123-125).
+
+#### Step G2: Render update.rb.erb
+
+template_type is TEMPLATE_TYPES[:UPDATE] ("update", update_test_generator.rb:40), so BasicTestGenerator#template reads templates/update.rb.erb (TEMPLATE_FILES_MAP, generator_constants.rb:58) and BasicTestGenerator#output renders it with ERB against the generator instance. The template calls:
+
+| Template value | Method | Result |
+|----------------|--------|--------|
+| outer module | BasicTestGenerator#suite_module_name | suite.title without spaces plus "TestKit" |
+| inner module | BasicTestGenerator#module_name | ig_module_name_prefix plus reformatted_version.upcase |
+| class | BasicTestGenerator#class_name | upper camel profile name, test_type, then "UpdateTest" (basic_test_generator.rb:90-91) |
+| title, description | UpdateTestGenerator#conformance_expectation, BasicTestGenerator#resource_type, UpdateTestGenerator#humanized_option | UPDATE: the expectation of the update interaction. UPDATE_CREATE: group_metadata.update_create_expectation (update_test_generator.rb:52-59) |
+| `optional` | UpdateTestGenerator#optional? | written when the expectation is not "SHALL" (update_test_generator.rb:61-63), so an UPDATE_CREATE test with the default "MAY" is optional |
+| references_mapping_input | UpdateTestGenerator#references_mapping_should_be_shown? | declared only in the UPDATE_CREATE test, and only if group_metadata.references is present (update_test_generator.rb:81-83) |
+| id | BasicTestGenerator#test_id | IG_TEST_ID_PREFIX_VERSION_PROFILE_IDENTIFIER_OPTION_update_test, where OPTION is "update" or "update_new" (basic_test_generator.rb:69-70) |
+| resource_to_create_filter | UpdateTestGenerator#resource_to_create_filter | the resources_to_create_filter config value between single quotes, not escaped, or nil (update_test_generator.rb:85-87, update.rb.erb:44-51) |
+| run block | UpdateTestGenerator#executor | perform_update_test or perform_update_new_test |
+
+The rendered class also defines self.demodata (loads demodata.yml from the parent folder), self.metadata (loads metadata.yml from its own folder) and references_keeper (ReferencesKeeper.get_or_create_instance(url), memoised with `||=`).
+
+resource_to_create_filter is the same config key as for CREATE tests, set per profile or per resource type ([create_tests.md](create_tests.md#resources_to_create_filter) lists the expressions that do not work). It is rendered into both tests, but only perform_update_new_test reads it, through BasicTest#resource_payload_for_input (basic_test.rb:23-36). perform_update_test takes every body of the type without the filter (update_test.rb:99-104).
+
+The UPDATE test has no references_mapping_input, yet perform_update_test also calls initiate_references_keeper (update_test.rb:77). There the input falls back to ReferenceInitializer's default method, which returns nil (reference_initializer.rb:22), so the UPDATE test uses only the ids found by the server search, or the ids an earlier test left in the keeper.
+
+#### Step G3: Write the file and register the test
+
+BasicTestGenerator#generate (basic_test_generator.rb:116-126), once per rendered test:
+
+1. FileUtils.mkdir_p(BASE_OUTPUT_DIR/PROFILE_IDENTIFIER).
+2. File.write of class_name.underscore plus ".rb", for example patient_update_update_test.rb and patient_update_create_update_test.rb. This overwrites an existing file, including edits made by hand.
+3. group_metadata.add_test(id: test_id, file_name:, kind: "update", option: test_id_option). The option comes from UpdateTestGenerator#test_details (update_test_generator.rb:73-75), and GroupMetadata#add_test stores kind and option in the group's test_kinds (group_metadata.rb:83-94). GroupGenerator later turns each tests entry into a require_relative and a `test from:` line in the group file.
 
 ### Runtime
 
