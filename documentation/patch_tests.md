@@ -277,6 +277,8 @@ The four variants side by side. Executors are in `test_modules/patch_test.rb`, h
 
 Only the FHIRPathPatchJSON entry is read, by fhir_fhirpath_patch_json (`test_modules/patch_test.rb:107-108`), and the headers it builds are not sent (Step R5). perform_json_patch_test sends through inferno_core's fhir_patch and the two stubs send nothing, so no code reads the other three entries.
 
+PATCH_TEST_TYPES is the only switch. No config key, constant or test input selects a variant, so generating another one means changing PATCH_TEST_TYPES in `generators/patch_test_generator.rb:21`.
+
 ## 4. Diagrams
 
 ### Generation flow
