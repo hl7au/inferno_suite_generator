@@ -55,7 +55,7 @@ The work is split in two:
 - Generation (this gem, once per IG). Generator#generate_update_tests writes the test files to BASE_OUTPUT_DIR/PROFILE_IDENTIFIER/. Each file holds a class that inherits from Inferno::Test and includes InfernoSuiteGenerator::UpdateTest. Each test is also appended to the group's GroupMetadata#tests list.
 - Runtime (Inferno, every test run). The generated class calls the executor from the table below.
 
-The two tests differ only in these values, all set in UpdateTestGenerator (update_test_generator.rb:13-14 and 91-106) and BasicTestGenerator (basic_test_generator.rb:69-70 and 90-91). The examples are for a Patient group.
+The two tests differ in these values, all set in UpdateTestGenerator (update_test_generator.rb:13-14 and 91-106) and BasicTestGenerator (basic_test_generator.rb:69-70 and 90-91). They also differ in the expectation, `optional` and references_mapping_input ([Step G2](#step-g2-render-updaterberb)). The examples are for a Patient group.
 
 | | UPDATE test | UPDATE_CREATE test |
 |---|---|---|
