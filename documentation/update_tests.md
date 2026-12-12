@@ -189,7 +189,7 @@ For each entry, in list order (update_test.rb:31-54):
 
 When no entry passes, the test fails with "Resource version was not updated or status was not 200." (update_test.rb:56). It does not say which condition failed; read the PUTs in the request log.
 
-As a result, the first PUT to each id only sets the baseline version and its status is not checked. The test can pass only when demodata.yml has at least two bodies of the type. A PUT that creates a missing demodata id (201) followed by a PUT that updates it (200, higher versionId) also passes.
+As a result, the first PUT to each id only sets the baseline version and its status is not checked. The test can pass only when it has at least two bodies to send: two bodies of the type in demodata.yml, or two bodies with the group's profile when some of them have it (Step U3, item 1). A PUT that creates a missing demodata id (201) followed by a PUT that updates it (200, higher versionId) also passes.
 
 perform_update_test calls neither register_teardown_candidate nor register_resource_id, so nothing it sends or creates is registered for teardown.
 
@@ -201,7 +201,7 @@ UpdateTest#perform_update_new_test ([update_test.rb:59-67](../lib/inferno_suite_
 
 ##### Step N1: Collect references (ReferenceInitializer#initiate_references_keeper)
 
-initiate_references_keeper (update_test.rb:72) is the same code as CREATE [Step R1](create_tests.md#step-r1-collect-references-referenceinitializerinitiate_references_keeper). This test declares references_mapping_input when the group has references, so the user's mapping is added as for a CREATE test.
+initiate_references_keeper (update_test.rb:72) is the same code as CREATE [Step R1](create_tests.md#step-r1-collect-references-referenceinitializerinitiate_references_keeper). This test declares references_mapping_input when the group has references, so the user's mapping is added as for a CREATE test. The UPDATE test of the same group runs first on the same keeper. If it already found any reference on the server, the early return in [Step R1](create_tests.md#step-r1-collect-references-referenceinitializerinitiate_references_keeper) skips this step, and the mapping is ignored.
 
 ##### Step N2: Pick a body (BasicTest#resource_payload_for_input)
 
@@ -235,11 +235,11 @@ The runtime behaves as described above, but some of it differs from what the cod
 1. The UPDATE test accepts only status 200 (test_modules/update_test.rb:40). The module comment (update_test.rb:10-16) says 200, 201 and 204 are supported, and FHIR allows 204 for an update.
 2. UpdateTest#assert_update_success (update_test.rb:106-111), which accepts 200 and 204, is never called.
 3. UpdateTest#error_message (update_test.rb:123-126) always says "Expected 201, 200 or 204", although the UPDATE_CREATE test accepts only 201 and the UPDATE test only 200. The string also holds a raw newline and indentation.
-4. The UPDATE test passes only on an attempt greater than 1 against the same id (update_test.rb:44-47), so demodata.yml needs at least two bodies of the type. With one body the test always fails with "Resource version was not updated or status was not 200.", not with a skip.
+4. The UPDATE test passes only on an attempt greater than 1 against the same id (update_test.rb:44-47), so the test needs at least two bodies to send: two bodies of the type in demodata.yml, or two with the group's profile when some of them have it (basic_test.rb:105-122). With one body the test always fails with "Resource version was not updated or status was not 200.", not with a skip.
 5. With no teardown candidates of the type, available_resource_id_list (test_modules/basic_test.rb:45-54) falls back to the first 10 ids in scratch[:resource_ids], so the UPDATE test overwrites data that was on the server before the run and never restores it. See the warning at the top of this page.
 6. create_resource_overrides is applied in neither test. Only CreateTest#apply_create_overrides (test_modules/create_test.rb:40-48) uses it, and update.rb.erb does not define it.
 7. resources_to_create_filter applies to the UPDATE_CREATE test, through resource_payload_for_input, but not to the UPDATE test, whose resource_payload_arr_for_input (update_test.rb:99-104) uses every body.
-8. Both tests call initiate_references_keeper (update_test.rb:72 and 77), but references_mapping_input is declared only for the UPDATE_CREATE test (generators/update_test_generator.rb:81-83), so the UPDATE test cannot take references from the user.
+8. Both tests call initiate_references_keeper (update_test.rb:72 and 77), but references_mapping_input is declared only for the UPDATE_CREATE test (generators/update_test_generator.rb:81-83), so the UPDATE test cannot take references from the user. It can reuse a mapping that an earlier CREATE or UPDATE_CREATE test loaded into the shared keeper (Step U1).
 
 ## 4. Diagrams
 
