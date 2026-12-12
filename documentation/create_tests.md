@@ -129,7 +129,7 @@ Paths may start with the resource type and use indexes (`name[0].family`). Two k
 - References must point at real server resources. An example body from the IG says, for example, `"subject": {"reference": "Patient/example"}`. That id rarely exists on the server under test, so the POST would fail on referential integrity. The test first collects real ids (from a search on the server and from the references_mapping_input input) and rewrites the reference paths the IG profile declares. Step R3 lists the paths it does not rewrite.
 - Overrides cover server rules that example data breaks, such as a dateAsserted that must not be in the past. `${Time.now}` is resolved when the test runs, not when it is generated.
 - The filter covers servers that support only some shapes of a resource, for example a MedicationStatement with medicationCodeableConcept but not medicationReference. See [Configuration](#configuration) for expressions that work.
-- The created resource feeds later tests. The resource goes to scratch[:teardown_candidates] and its id to scratch[:resource_ids], which UpdateTest and PatchTest read through BasicTest#available_resource_id_list. UpdateTest also reuses CreateTestHelpers and ReferenceInitializer for its own reference rewriting.
+- The created resource feeds later tests. The resource goes to scratch[:teardown_candidates] and its id to scratch[:resource_ids], which UpdateTest ([update_tests.md](update_tests.md)) and PatchTest read through BasicTest#available_resource_id_list. UpdateTest also reuses CreateTestHelpers and ReferenceInitializer for its own reference rewriting.
 
 ## 3. How (step by step)
 
