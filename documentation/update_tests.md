@@ -193,6 +193,41 @@ As a result, the first PUT to each id only sets the baseline version and its sta
 
 perform_update_test calls neither register_teardown_candidate nor register_resource_id, so nothing it sends or creates is registered for teardown.
 
+#### UPDATE_CREATE test (perform_update_new_test)
+
+##### Step N0: Entry point
+
+UpdateTest#perform_update_new_test ([update_test.rb:59-67](../lib/inferno_suite_generator/test_modules/update_test.rb)) calls prepare_resource_for_update_new (update_test.rb:71-74) for the body, then sends it to a new id. Steps N1 to N3 build the body.
+
+##### Step N1: Collect references (ReferenceInitializer#initiate_references_keeper)
+
+initiate_references_keeper (update_test.rb:72) is the same code as CREATE [Step R1](create_tests.md#step-r1-collect-references-referenceinitializerinitiate_references_keeper). This test declares references_mapping_input when the group has references, so the user's mapping is added as for a CREATE test.
+
+##### Step N2: Pick a body (BasicTest#resource_payload_for_input)
+
+resource_payload_for_input (basic_test.rb:23-30) takes the first body that passes resources_to_create_filter, the same code as CREATE [Step R2](create_tests.md#step-r2-pick-a-body-basictestresource_payload_for_input). resources_to_create_filter applies to the UPDATE_CREATE test only; the UPDATE test uses every body (Step U3). No body left: `skip "No TYPE resource provided for update test"` (UpdateTest#skip_message, update_test.rb:119-121).
+
+##### Step N3: Rewrite references (CreateTestHelpers#update_resource_by_references)
+
+update_resource_by_references (update_test.rb:73) is the same code as CREATE [Step R3](create_tests.md#step-r3-rewrite-references-createtesthelpersupdate_resource_by_references). create_resource_overrides is not applied: there is no step like CREATE Step R4.
+
+##### Step N4: Send and check (fhir_update)
+
+1. The body's id is set to SecureRandom.uuid, a new random id (update_test.rb:61-62).
+2. fhir_update(body, id) sends `PUT [base]/TYPE/UUID` (update_test.rb:63).
+3. UpdateTest#assert_update_new_success (update_test.rb:113-117) asserts status 201 (EXPECTED_UPDATE_NEW_STATUS). Any other status, 200 included, fails the test with UpdateTest#error_message: "Response status is STATUS. Expected 201, 200 or", a newline and indentation, then "204" (update_test.rb:123-126).
+
+Unlike CREATE Step R5, the test checks neither the resource type nor the id of the response resource.
+
+##### Step N5: Register the created resource
+
+1. BasicTest#register_teardown_candidate appends the response resource to scratch[:teardown_candidates] unless "TYPE/id" is already there (basic_test.rb:56-62).
+2. BasicTest#register_resource_id appends its id to scratch[:resource_ids][TYPE] unless it is already there (basic_test.rb:64-70).
+
+Both do nothing when the response has no body. UpdateTestGenerator.generate adds the UPDATE test to the group before the UPDATE_CREATE test (update_test_generator.rb:24-25), so the UPDATE test of the same group runs first and does not see this resource. Tests that run later, such as the PATCH tests of the type, do.
+
+The test passes when the status is 201.
+
 ## 4. Diagrams
 
 To be written.
