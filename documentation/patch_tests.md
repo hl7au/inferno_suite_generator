@@ -279,12 +279,12 @@ Only the FHIRPathPatchJSON entry is read, by fhir_fhirpath_patch_json (`test_mod
 
 PATCH_TEST_TYPES is the only switch. No config key, constant or test input selects a variant, so generating another one means changing PATCH_TEST_TYPES in `generators/patch_test_generator.rb:21`.
 
-Generator code that templates/patch.rb.erb does not use. The template renders only humanized_option, test_id_option and executor from current_test_data, and those three are fixed per variant.
+The generator code below is not used by templates/patch.rb.erb. The template renders only humanized_option, test_id_option and executor from current_test_data, and those three are fixed per variant.
 
 - PatchTestGenerator#create_patch_data (`generators/patch_test_generator.rb:69-73`) and PatchTestGenerator#patchset (`generators/patch_test_generator.rb:85-87`) have no caller. patchset returns the "patchset" value of current_test_data: the JSON Patch operation for JSON and XML, the Parameters hash for the two FHIRPath variants.
 - BundleEntryDecorator#bundle_entry_patch_parameter? (`decorators/bundle_entry_decorator.rb:20-28`) is called only by patch_entry (`utils/patch_test_generator_helpers.rb:54-58`). patch_entry feeds patchset_with_dec (`utils/patch_test_generator_helpers.rb:46-48`) for the JSON and XML entries and parameters_resource (`utils/patch_test_generator_helpers.rb:60-62`) for the FHIRPath entries. Both end up only under "patchset". current_test_data (`utils/patch_test_generator_helpers.rb:69-79`) builds all four entries on every call, so the PATCH-entry lookup and the JSON Patch conversion run on every render, also for FHIRPathJSON.
 
-Code and data that only JSON Patch uses:
+The following code and data serve only JSON Patch:
 
 - The :JSONPatch half of patch_body_list. add_patch_body_list writes it to every demodata.yml next to :FHIRPATHPatchJson (`extractors/ig_demodata_extractor.rb:107-124`). When extra_bundle is set, get_patch_body_list rebuilds it at runtime (`test_modules/basic_test.rb:155-167`), starting from default_patch_body_list (`utils/basic_test_helpers.rb:13-22`). Only perform_json_patch_test reads it (`test_modules/patch_test.rb:29`), so no generated test reads it.
 - ParametersParameterDecorator (`decorators/parameters_parameter_decorator.rb`). patchset_data turns one FHIRPath Patch parameter into one JSON Patch operation (op, path, value). Its callers all build JSON Patch data: update_result, get_patch_body_list, patchset_with_dec and ParametersDecorator#to_json_patch.
