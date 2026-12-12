@@ -98,7 +98,7 @@ This fills the default of the medication_request_ids input that the template dec
 
 - Patch bodies stay out of the generated code. They come from demodata.yml (patch_body_list, written by IGDemodataExtractor#add_patch_body_list during extract_demodata) or from the extra_bundle suite input, so they can change without a new generation. Commit ffe6ed4 moved payload loading to BasicTest#patch_body_list and removed the patch_data method from patch.rb.erb.
 - Only FHIRPathJSON is generated. PATCH_TEST_TYPES is %w[FHIRPathJSON]; the full list XML, JSON, FHIRPathXML, FHIRPathJSON is kept as a comment above it. Commit a545637 cut the options down to JSON, and commit 2a59d20 switched to FHIRPathJSON when perform_fhirpath_patch_json_test was implemented. See [Not generated / not implemented](#not-generated--not-implemented).
-- ig_resources is passed although the file holds no patch body. PatchTestGeneratorHelpers still finds a PATCH entry in the IG's transaction Bundles and builds the patch data from it, because current_test_data builds every patch type at once. The template stopped rendering that data in ffe6ed4, but the lookup still runs during rendering, so it can still raise (Step G2).
+- ig_resources is passed although the file holds no patch body. PatchTestGeneratorHelpers still finds a PATCH entry in the IG's transaction Bundles and builds the patch data from it, because current_test_data builds every patch type at once. The template stopped rendering that data in ffe6ed4, but the lookup still runs during rendering, so it can still raise (Step G3).
 - The RESOURCE_ids input exists only for some groups. GroupMetadata#needs_ids_input? is true when the group has no create interaction with expectation SHALL. The runtime does not use the input (see Section 1).
 - Only the response status is checked. The client asked for the test to ignore versionId. A server may answer a successful PATCH with 204 and no body, or with a body whose meta.versionId does not change, so the status is the only signal the test relies on. Earlier versions of the method required two consecutive requests on the same id and a strictly higher versionId on the second one (commits 05d07a4 and a3c270e). Commit 61c3278 (#33) removed that rule. The method now uses the same assert_patch_status as perform_json_patch_test, so both 200 (SUCCESS) and 204 (SUCCESS_NO_CONTENT) pass.
 - Several id and body pairs are tried. A PATCH body from the IG may not apply to every example resource on the server, and an id may not exist there. The loop keeps trying until one pair succeeds, then stops with break. Commit fd7fd2e added the uniq on the ids, so a duplicated id does not get a second set of requests, together with the early break.
@@ -116,7 +116,7 @@ This fills the default of the medication_request_ids input that the template dec
 3. extract_demodata calls IGDemodataExtractor#extract, which calls add_patch_body_list:
    1. bundle_patch_entries takes the entries of every Bundle in the IG whose request method is PATCH (BundleEntryDecorator#bundle_entry_patch_data?). Entries with no request are left out.
    2. The resource type of an entry is the first segment of request.url.
-   3. For each entry, entry.resource.source_hash is appended to patch_body_list[:FHIRPATHPatchJson][TYPE], and ParametersParameterDecorator#patchset_data of the first parameter to patch_body_list[:JSONPatch][TYPE].
+   3. For each entry, entry.resource.source_hash is appended to patch_body_list[:FHIRPATHPatchJson][TYPE], and ParametersParameterDecorator#patchset_data of the first parameter to patch_body_list[:JSONPatch][TYPE]. Its normalize_operation raises StandardError "Unsupported operation OP" when that parameter's type is not add, replace, test, move, copy, remove or delete. FHIRPath Patch "insert" is one such value. It is not rescued, so generation stops here, before any test generator runs.
    4. The result goes to demodata.yml in BASE_OUTPUT_DIR, next to the resource_ids the runtime also reads.
 
 #### Step G1: Entry point
@@ -153,7 +153,7 @@ humanized_option, test_id_option and executor read PatchTestGeneratorHelpers#cur
 1. current_test_data builds a hash with all four types at once: xml_test_data(patchset_with_dec), json_test_data(patchset_with_dec), fhirpath_xml_data(parameters_resource) and fhirpath_json_data(parameters_resource). This happens on every call, whatever test_type is.
 2. transaction_bundles calls ig_resources.get_resources_by_type("Bundle") and keeps bundles with type "transaction". It returns [] when ig_resources is nil.
 3. patch_entry is the first entry of those bundles where BundleEntryDecorator#bundle_entry_patch_parameter?(resource_type) is true: request.local_method is "PATCH", the first segment of request.url equals the resource type, and the entry resource is a Parameters resource. An entry with a nil request raises NoMethodError here. It is not rescued and stops the whole generation.
-4. patchset_with_dec passes the first parameter of patch_entry to ParametersParameterDecorator#patchset_data. Its normalize_operation raises StandardError "Unsupported operation OP" for any type other than add, replace, test, move, copy, remove or delete. FHIRPath Patch "insert" is one such value. It is not rescued and stops the whole generation.
+4. patchset_with_dec passes the first parameter of patch_entry to ParametersParameterDecorator#patchset_data, which raises "Unsupported operation OP" as in Step G0. Through Generator#generate this raise is not reached: patch_entry is a PATCH entry of an IG Bundle, so extract_demodata already raised on the same first parameter in Step G0. It applies only when PatchTestGenerator runs without extract_demodata.
 5. parameters_resource is patch_entry.resource.to_hash, or nil.
 6. If test_type is not a key of the hash, it raises "Unknown patch option: TEST_TYPE".
 
@@ -215,7 +215,7 @@ This step runs only when the extra_bundle input is not nil.
 2. parse_fhir_resource(extra_bundle) calls FHIR.from_contents. Any StandardError becomes skip "Can't create resource from provided data: MESSAGE".
 3. bundle.entry.select keeps entries whose request.local_method is "PATCH". The block uses return false for an entry with a nil request, which returns false from patch_body_list_from_input itself. patch_body_list then becomes false, and false[:FHIRPATHPatchJson] raises NoMethodError.
 4. get_patch_body_list starts from BasicTestHelpers#default_patch_body_list, which holds empty arrays for the test's resource_type only, under both :FHIRPATHPatchJson and :JSONPatch.
-5. For each PATCH entry, the resource type is the first segment of request.url; entry.resource.source_hash is appended under :FHIRPATHPatchJson and ParametersParameterDecorator#patchset_data of the first parameter under :JSONPatch. patchset_data raises StandardError "Unsupported operation OP" as in Step G3. An entry for a different resource type hits a nil array and raises NoMethodError.
+5. For each PATCH entry, the resource type is the first segment of request.url; entry.resource.source_hash is appended under :FHIRPATHPatchJson and ParametersParameterDecorator#patchset_data of the first parameter under :JSONPatch. patchset_data raises StandardError "Unsupported operation OP" as in Step G0. An entry for a different resource type hits a nil array and raises NoMethodError.
 6. None of these errors are rescued.
 
 #### Step R2: Skip if there is nothing to send, take at most ten bodies
@@ -273,6 +273,7 @@ Paths are relative to lib/inferno_suite_generator/.
 ```mermaid
 flowchart TD
     A["Generator#generate"] --> A1["extract_demodata<br/>add_patch_body_list"]
+    A1 -- "unsupported patch operation" --> E2["StandardError Unsupported operation<br/>generation stops"]
     A1 --> B["generate_patch_tests"]
     B --> C["PatchTestGenerator.generate<br/>ig_metadata, base_output_dir, ig_resources"]
     C --> D{"next group in<br/>ig_metadata.groups?"}
@@ -290,9 +291,7 @@ flowchart TD
     K --> L{"PATCH Parameters entry<br/>for resource_type?"}
     L -- no --> N["patchset and parameters_resource = nil"]
     L -- "entry with nil request" --> E1["NoMethodError<br/>generation stops"]
-    L -- yes --> M{"first parameter type<br/>supported?"}
-    M -- no --> E2["StandardError Unsupported operation<br/>generation stops"]
-    M -- yes --> N2["patchset_data and to_hash"]
+    L -- yes --> N2["patchset_data and to_hash"]
     N --> O{"test_type known?"}
     N2 --> O
     O -- no --> E3["raise Unknown patch option"]
