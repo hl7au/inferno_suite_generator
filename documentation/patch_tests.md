@@ -286,7 +286,7 @@ The generator code below is not used by templates/patch.rb.erb. The template ren
 
 The following code and data serve only JSON Patch:
 
-- The :JSONPatch half of patch_body_list. add_patch_body_list writes it to every demodata.yml next to :FHIRPATHPatchJson (`extractors/ig_demodata_extractor.rb:107-124`). When extra_bundle is set, get_patch_body_list rebuilds it at runtime (`test_modules/basic_test.rb:155-167`), starting from default_patch_body_list (`utils/basic_test_helpers.rb:13-22`). Only perform_json_patch_test reads it (`test_modules/patch_test.rb:29`), so no generated test reads it.
+- The :JSONPatch half of patch_body_list. add_patch_body_list (`extractors/ig_demodata_extractor.rb:72-82`) writes it to every demodata.yml next to :FHIRPATHPatchJson, through initiate_empty_result, initiate_empty_arrays_for_resource_types and update_result (`extractors/ig_demodata_extractor.rb:107-124`). When extra_bundle is set, get_patch_body_list rebuilds it at runtime (`test_modules/basic_test.rb:155-167`), starting from default_patch_body_list (`utils/basic_test_helpers.rb:13-22`). Only perform_json_patch_test reads it (`test_modules/patch_test.rb:29`), so no generated test reads it.
 - ParametersParameterDecorator (`decorators/parameters_parameter_decorator.rb`). patchset_data turns one FHIRPath Patch parameter into one JSON Patch operation (op, path, value). Its callers all build JSON Patch data: update_result, get_patch_body_list, patchset_with_dec and ParametersDecorator#to_json_patch.
 - ParametersDecorator#to_json_patch (`decorators/parameters_decorator.rb:14-24`), which would convert every parameter of a Parameters resource.
 
