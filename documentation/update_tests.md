@@ -243,4 +243,145 @@ The runtime behaves as described above, but some of it differs from what the cod
 
 ## 4. Diagrams
 
-To be written.
+### Generation flow
+
+```mermaid
+flowchart TD
+    A["Generator#generate"] --> B["generate_update_tests"]
+    B --> C["UpdateTestGenerator.generate<br/>ig_metadata, base_output_dir"]
+    C --> D{"next group in<br/>ig_metadata.groups?"}
+    D -- no --> Z["return, files on disk<br/>and GroupMetadata#tests"]
+    D -- yes --> E{"exclude_resource?<br/>skip_generation or skip"}
+    E -- yes --> D
+    E -- no --> F{"update_interaction<br/>code update in group.interactions?"}
+    F -- no --> D
+    F -- yes --> G["UpdateTestGenerator.new test_type UPDATE<br/>option update, perform_update_test"]
+    G --> H["render update.rb.erb, File.write<br/>group_metadata.add_test kind update"]
+    H --> I{"update_create_supported<br/>group_metadata.update_create == true?"}
+    I -- no --> D
+    I -- yes --> J["UpdateTestGenerator.new test_type UPDATE_CREATE<br/>option update_new, perform_update_new_test"]
+    J --> K{"group_metadata.references<br/>present?"}
+    K -- yes --> K1["declare references_mapping_input"]
+    K -- no --> L
+    K1 --> L["render update.rb.erb, File.write<br/>group_metadata.add_test kind update"]
+    L --> D
+    Z --> Y1["generate_groups<br/>test from and require_relative"]
+    Z --> Y2["Inferno runtime<br/>perform_update_test, perform_update_new_test"]
+```
+
+### UPDATE test attempt loop (perform_update_test)
+
+```mermaid
+flowchart TD
+    A["perform_update_test"] --> B["normalized_data<br/>initiate_references_keeper"]
+    B --> C{"teardown_candidates<br/>of the type?"}
+    C -- yes --> C1["ids = all of them"]
+    C -- no --> C2{"scratch resource_ids<br/>of the type?"}
+    C2 -- no --> S1["skip Can't find ID of resource TYPE for UPDATE"]
+    C2 -- yes --> C3["ids = first 10"]
+    C1 --> D{"bodies of the type<br/>in resource_body_list?"}
+    C3 --> D
+    D -- no --> S2["skip No TYPE resource provided for update test"]
+    D -- yes --> E["entries = every id x every body<br/>attempt = 1..n per id<br/>update_resource_by_references, id set"]
+    E --> F{"next entry?"}
+    F -- no --> X["fail Resource version was not updated<br/>or status was not 200."]
+    F -- yes --> G["fhir_update<br/>PUT TYPE/id"]
+    G --> P1{"1. status == 200?"}
+    P1 -- no --> R
+    P1 -- yes --> P2{"2. versionId.to_i greater than<br/>previous versionId?"}
+    P2 -- no --> R
+    P2 -- yes --> P3{"3. attempt > 1?"}
+    P3 -- no --> R
+    P3 -- yes --> P4{"4. same id as<br/>previous PUT?"}
+    P4 -- no --> R["remember id and<br/>versionId.to_i"]
+    P4 -- yes --> OK["pass, remaining PUTs not sent"]
+    R --> F
+```
+
+### UPDATE_CREATE test sequence (perform_update_new_test)
+
+```mermaid
+sequenceDiagram
+    participant T as Generated UPDATE_CREATE test
+    participant K as ReferencesKeeper
+    participant S as FHIR server
+    participant SC as scratch
+
+    T->>K: get_or_create_instance(url)
+    alt keeper empty
+        T->>S: GET metadata
+        S-->>T: CapabilityStatement
+        loop each searchable type in resource_types_to_search
+            T->>S: GET TYPE search
+            S-->>T: Bundle
+            T->>K: add_references_from_bundle
+        end
+        opt references_mapping_input present
+            T->>K: add_references_from_input
+        end
+    else keeper already holds references
+        T-->>T: early return, mapping ignored
+    end
+    T->>T: resource_payload_for_input, first body passing resources_to_create_filter
+    alt no body passes
+        T-->>T: skip No TYPE resource provided for update test
+    else body found
+        T->>K: references_for_resource_type per reference path
+        T->>T: update_resource_by_references
+        T->>T: id = SecureRandom.uuid
+        T->>S: PUT TYPE/UUID body
+        S-->>T: status and resource
+        alt status 201
+            T->>SC: register_teardown_candidate, teardown_candidates
+            T->>SC: register_resource_id, resource_ids
+        else any other status
+            T-->>T: fail Response status is STATUS. Expected 201, 200 or 204
+        end
+    end
+```
+
+### Data the tests read and write
+
+```mermaid
+flowchart LR
+    subgraph DEMO["demodata.yml, suite folder"]
+        D1["resource_body_list<br/>TYPE to list of bodies"]
+        D2["resource_types_to_search<br/>types to search for reference ids"]
+        D3["resource_ids<br/>TYPE to list of ids"]
+    end
+    subgraph META["metadata.yml, group folder"]
+        M1["profile_url"]
+        M2["references<br/>path, profiles, resource_types"]
+    end
+    subgraph CONF["generator config, baked in at generation"]
+        C1["resources_to_create_filter"]
+    end
+    subgraph IN["test inputs, UPDATE_CREATE only"]
+        I1["references_mapping_input<br/>JSON array of TYPE/id"]
+    end
+    subgraph SCR["scratch, shared by the tests of a run"]
+        S1["teardown_candidates"]
+        S2["resource_ids<br/>seeded from demodata.yml"]
+    end
+
+    D3 --> S2
+    D2 --> R["initiate_references_keeper"]
+    I1 --> R
+    S1 --> L["available_resource_id_list"]
+    S2 --> L
+    D1 --> PA["resource_payload_arr_for_input<br/>UPDATE, every body"]
+    M1 --> PA
+    D1 --> PN["resource_payload_for_input<br/>UPDATE_CREATE, first body"]
+    M1 --> PN
+    C1 --> PN
+    R --> U["update_resource_by_references"]
+    M2 --> U
+    PA --> U
+    PN --> U
+    L --> FU["fhir_update PUT TYPE/id<br/>UPDATE"]
+    U --> FU
+    U --> FN["fhir_update PUT TYPE/UUID<br/>UPDATE_CREATE"]
+    FN --> REG["register_teardown_candidate<br/>register_resource_id"]
+    REG --> S1
+    REG --> S2
+```
