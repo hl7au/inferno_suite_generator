@@ -266,6 +266,17 @@ Paths are relative to lib/inferno_suite_generator/.
 - perform_xml_patch_test (`test_modules/patch_test.rb:42-45`) and perform_fhirpath_patch_xml_text (`test_modules/patch_test.rb:59-62`) only call skip "Not implemented".
 - Code in PatchTest that no path calls: resource_ids_fn, resource_ids_exists? and fetch_resource_ids (`test_modules/patch_test.rb:66-76`), resource_payload_for_input, which calls a patch_data method that no longer exists (`test_modules/patch_test.rb:78-82`), and error_message_version (`test_modules/patch_test.rb:99-101`).
 
+The four variants side by side. Executors are in `test_modules/patch_test.rb`, helpers in `utils/patch_test_generator_helpers.rb`, and the Content-Type is the CONTENT_TYPE_HEADERS entry (`test_modules/patch_test.rb:21-26`).
+
+| Variant | PATCH_TEST_TYPES value | Generated | Executor | Helper | Content-Type | Executor body |
+|---------|------------------------|-----------|----------|--------|--------------|---------------|
+| JSON Patch | JSON | no | perform_json_patch_test (:28-40) | json_test_data (:19-26) | "JSONPatch" => application/json-patch+json (:22) | implementation |
+| XML Patch | XML | no | perform_xml_patch_test (:42-45) | xml_test_data (:10-17) | "XMLPatch" => application/xml-patch+xml (:23) | stub that skips |
+| FHIRPath XML | FHIRPathXML | no | perform_fhirpath_patch_xml_text (:59-62) | fhirpath_xml_data (:28-35) | "FHIRPathPatchXML" => application/fhir+xml (:25) | stub that skips |
+| FHIRPath JSON | FHIRPathJSON | yes | perform_fhirpath_patch_json_test (:47-57) | fhirpath_json_data (:37-44) | "FHIRPathPatchJSON" => application/fhir+json (:24) | implementation |
+
+Only the FHIRPathPatchJSON entry is read, by fhir_fhirpath_patch_json (`test_modules/patch_test.rb:107-108`), and the headers it builds are not sent (Step R5). perform_json_patch_test sends through inferno_core's fhir_patch and the two stubs send nothing, so no code reads the other three entries.
+
 ## 4. Diagrams
 
 ### Generation flow
