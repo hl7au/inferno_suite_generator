@@ -300,7 +300,7 @@ flowchart TD
     store --> pass([Pass])
     refs -- host name not found --> fail_tcp(["Fail: Failed to open TCP connection<br/>to HOST:PORT (REASON)"])
     post -- host name not found --> fail_tcp
-    refs -- raises --> error([Error])
+    refs -- connection refused<br/>or other error --> error([Error])
     post -- connection refused<br/>or other error --> error
     pick -- FHIRPath service fails --> error
     rewrite -- FHIRPath service fails --> error
