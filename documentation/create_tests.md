@@ -263,95 +263,99 @@ The test passes when all of the above hold.
 
 ```mermaid
 flowchart TD
-    A["Generator#generate"] --> B["generate_create_tests"]
-    B --> C["CreateTestGenerator.generate<br/>ig_metadata, base_output_dir, ig_resources"]
-    C --> D{"next group in<br/>ig_metadata.groups?"}
-    D -- no --> Z["return, files on disk<br/>and GroupMetadata#tests"]
-    D -- yes --> E{"exclude_resource?<br/>skip_generation or skip"}
-    E -- yes --> D
-    E -- no --> F{"create interaction<br/>in group.interactions?"}
-    F -- no --> D
-    F -- yes --> G["CreateTestGenerator.new<br/>config = Registry.get"]
-    G --> H["ERB render create.rb.erb"]
-    H --> I{"group_metadata.references<br/>present?"}
-    I -- yes --> I1["declare references_mapping_input"]
-    I -- no --> J
-    I1 --> J["render resource_to_create_filter<br/>and create_resource_overrides from config"]
-    J --> K["FileUtils.mkdir_p + File.write<br/>PROFILE/PROFILE_create_test.rb"]
-    K --> L["group_metadata.add_test<br/>kind create"]
-    L --> D
-    Z --> Y1["generate_groups<br/>test from and require_relative"]
-    Z --> Y2["Inferno runtime<br/>perform_create_test"]
+    start([Start]) --> loop_a@{ shape: notch-pent, label: "G1: Loop A, for each<br/>group in the IG" }
+    loop_a --> skip{"G1: Config skips<br/>the group?"}
+    skip -- no --> create{"G1: Group declares<br/>the create interaction?"}
+    create -- yes --> render["G2: Render the test<br/>from create.rb.erb"]
+    render --> file@{ shape: doc, label: "G3: Test file, written<br/>over any old one" }
+    file --> register["G3: Register the test<br/>on the group"]
+    register --> end_a@{ shape: notch-pent, label: "End of loop A" }
+    skip -- yes --> end_a
+    create -- no --> end_a
+    end_a --> finish([End])
 ```
 
-### Runtime sequence
+The schemes in this document use the symbols of ISO 5807:1985. A parallelogram is data, a rectangle with a wavy bottom is a file that gets written, a rectangle is a process, a rectangle with double sides is a process described elsewhere, a rhombus is a decision, and a rectangle with cut top corners starts or ends a loop.
+
+### Runtime flow
+
+The first step is drawn in [Collect references](#collect-references).
 
 ```mermaid
-sequenceDiagram
-    participant T as Generated CreateTest
-    participant K as ReferencesKeeper
-    participant S as FHIR server
-    participant SC as scratch
+flowchart TD
+    start([Start]) --> refs[["R1: Collect references<br/>ReferenceInitializer#initiate_references_keeper"]]
+    refs --> pick["R2: Pick the first demodata body<br/>of the type that passes the filter"]
+    pick --> found{"R2: Body<br/>found?"}
+    found -- no --> skip(["Skip: No TYPE resource<br/>provided for create test"])
+    found -- yes --> rewrite["R3: Rewrite the reference paths<br/>with ids from the keeper"]
+    rewrite --> overrides["R4: Apply the overrides<br/>from the config"]
+    overrides --> post["R5: POST [base]/TYPE"]
+    post --> status{"R5: Status<br/>is 201?"}
+    status -- no --> fail_status(["Fail: Unexpected response status:<br/>expected 201, but received STATUS"])
+    status -- yes --> type{"R5: Response is<br/>a TYPE resource?"}
+    type -- no --> fail_type(["Fail: Unexpected resource type:<br/>expected TYPE, but received OTHER_TYPE"])
+    type -- yes --> id{"R5: Response<br/>has an id?"}
+    id -- no --> fail_id(["Fail: Expected server to return<br/>an id for created TYPE."])
+    id -- yes --> store["R5: Add the resource to the teardown<br/>candidates and its id to the resource ids"]
+    store --> pass([Pass])
+    refs -- host name not found --> fail_tcp(["Fail: Failed to open TCP connection<br/>to HOST:PORT (REASON)"])
+    post -- host name not found --> fail_tcp
+    refs -- raises --> error([Error])
+    post -- connection refused<br/>or other error --> error
+    pick -- FHIRPath service fails --> error
+    rewrite -- FHIRPath service fails --> error
+```
 
-    T->>K: get_or_create_instance(url)
-    alt keeper empty
-        T->>S: GET metadata
-        S-->>T: CapabilityStatement
-        loop each searchable type in resource_types_to_search
-            T->>S: GET TYPE search
-            S-->>T: Bundle
-            T->>K: add_references_from_bundle
-        end
-        opt references_mapping_input present
-            T->>K: add_references_from_input
-        end
-    end
-    T->>SC: resource_body_list for resource_type
-    alt no body of the type passes the filter
-        T-->>T: skip No TYPE resource provided for create test
-    else body found
-        T->>K: references_for_resource_type per reference path
-        T->>T: update_resource_by_references
-        T->>T: apply_create_overrides
-        T->>S: POST TYPE body
-        S-->>T: status and created resource
-        T->>T: assert 201, resource type, id present
-        T->>SC: teardown_candidates and resource_ids
-    end
+### Collect references
+
+Step R1 in full. A keeper is shared by every test against the same server URL.
+
+```mermaid
+flowchart TD
+    start([Start]) --> filled{"R1: Keeper already<br/>holds references?"}
+    filled -- yes --> finish([End])
+    filled -- no --> metadata["R1: GET [base]/metadata"]
+    metadata --> capability{"R1: Response is a<br/>CapabilityStatement?"}
+    metadata -- host name not found --> fail_tcp(["Fail: Failed to open TCP connection<br/>to HOST:PORT (REASON)"])
+    metadata -- connection refused<br/>or other error --> error([Error])
+    capability -- no --> error
+    capability -- yes --> types["R1: Keep the demodata types to search<br/>that the server can search"]
+    types --> loop_a@{ shape: notch-pent, label: "R1: Loop A, for each<br/>type kept" }
+    loop_a --> search["R1: GET [base]/TYPE"]
+    search --> entries{"R1: Bundle with<br/>entries?"}
+    search -- host name not found --> fail_tcp
+    search -- connection refused<br/>or other error --> error
+    entries -- yes --> keep["R1: Store TYPE/id of<br/>each entry in the keeper"]
+    keep --> end_a@{ shape: notch-pent, label: "End of loop A" }
+    entries -- no --> log["R1: Log it,<br/>skip the type"]
+    log --> end_a
+    end_a --> mapping{"R1: Mapping<br/>input given?"}
+    mapping -- no --> finish
+    mapping -- yes --> json{"R1: Mapping is<br/>valid JSON?"}
+    json -- yes --> add["R1: Append its TYPE/id<br/>strings to the keeper"]
+    json -- no --> error
+    add --> finish
 ```
 
 ### Data the test reads
 
 ```mermaid
-flowchart LR
-    subgraph DEMO["demodata.yml, suite folder"]
-        D1["resource_body_list<br/>TYPE to list of bodies"]
-        D2["resource_types_to_search<br/>types to search for reference ids"]
-        D3["resource_ids<br/>TYPE to list of ids"]
-    end
-    subgraph META["metadata.yml, group folder"]
-        M1["profile_url"]
-        M2["references<br/>path, profiles, resource_types"]
-    end
-    subgraph CONF["generator config, baked in at generation"]
-        C1["resources_to_create_filter"]
-        C2["create_resource_overrides"]
-    end
-    subgraph IN["test inputs"]
-        I1["references_mapping_input<br/>JSON array of TYPE/id"]
-    end
-
-    D1 --> P["resource_payload_for_input"]
-    M1 --> P
-    C1 --> P
-    D2 --> R["initiate_references_keeper"]
-    I1 --> R
-    R --> U["update_resource_by_references"]
-    M2 --> U
-    P --> U
-    U --> O["apply_create_overrides"]
-    C2 --> O
-    O --> F["fhir_create"]
-    F --> T["register_teardown_candidate<br/>register_resource_id"]
-    D3 --> T
+flowchart TD
+    start([Start]) --> refs[["R1: Collect references<br/>ReferenceInitializer#initiate_references_keeper"]]
+    search_types[/"resource_types_to_search<br/>demodata.yml"/] --> refs
+    mapping[/"references_mapping_input<br/>test input"/] --> refs
+    refs --> keeper[/"TYPE to list of ids<br/>keeper, one per server URL"/]
+    refs --> pick["R2: Pick a body"]
+    bodies[/"resource_body_list<br/>scratch, from demodata.yml"/] --> pick
+    profile[/"profile_url<br/>metadata.yml"/] --> pick
+    filter[/"resources_to_create_filter<br/>config, baked into the test"/] --> pick
+    pick --> rewrite["R3: Rewrite references"]
+    keeper --> rewrite
+    references[/"references<br/>metadata.yml"/] --> rewrite
+    rewrite --> overrides["R4: Apply overrides"]
+    override_map[/"create_resource_overrides<br/>config, baked into the test"/] --> overrides
+    overrides --> send["R5: Send and check"]
+    ids[/"resource_ids<br/>scratch, from demodata.yml"/] --> send
+    send --> stored[/"teardown_candidates, resource_ids<br/>scratch"/]
+    send --> finish([End])
 ```
