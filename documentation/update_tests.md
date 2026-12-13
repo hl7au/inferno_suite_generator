@@ -247,141 +247,119 @@ The runtime behaves as described above, but some of it differs from what the cod
 
 ```mermaid
 flowchart TD
-    A["Generator#generate"] --> B["generate_update_tests"]
-    B --> C["UpdateTestGenerator.generate<br/>ig_metadata, base_output_dir"]
-    C --> D{"next group in<br/>ig_metadata.groups?"}
-    D -- no --> Z["return, files on disk<br/>and GroupMetadata#tests"]
-    D -- yes --> E{"exclude_resource?<br/>skip_generation or skip"}
-    E -- yes --> D
-    E -- no --> F{"update_interaction<br/>code update in group.interactions?"}
-    F -- no --> D
-    F -- yes --> G["UpdateTestGenerator.new test_type UPDATE<br/>option update, perform_update_test"]
-    G --> H["render update.rb.erb, File.write<br/>group_metadata.add_test kind update"]
-    H --> I{"update_create_supported<br/>group_metadata.update_create == true?"}
-    I -- no --> D
-    I -- yes --> J["UpdateTestGenerator.new test_type UPDATE_CREATE<br/>option update_new, perform_update_new_test"]
-    J --> K{"group_metadata.references<br/>present?"}
-    K -- yes --> K1["declare references_mapping_input"]
-    K -- no --> L
-    K1 --> L["render update.rb.erb, File.write<br/>group_metadata.add_test kind update"]
-    L --> D
-    Z --> Y1["generate_groups<br/>test from and require_relative"]
-    Z --> Y2["Inferno runtime<br/>perform_update_test, perform_update_new_test"]
+    start([Start]) --> loop_a@{ shape: notch-pent, label: "G1: Loop A, for each<br/>group in the IG" }
+    loop_a --> skip{"G1: Config skips<br/>the group?"}
+    skip -- no --> update{"G1: Group declares<br/>the update interaction?"}
+    update -- yes --> render_update["G2: Render the UPDATE test<br/>from update.rb.erb"]
+    render_update --> file_update@{ shape: doc, label: "G3: UPDATE test file,<br/>written over any old one" }
+    file_update --> register_update["G3: Register the UPDATE<br/>test on the group"]
+    register_update --> update_create{"G1: updateCreate is true<br/>for the resource?"}
+    update_create -- yes --> render_create["G2: Render the UPDATE_CREATE<br/>test from update.rb.erb"]
+    render_create --> file_create@{ shape: doc, label: "G3: UPDATE_CREATE test file,<br/>written over any old one" }
+    file_create --> register_create["G3: Register the UPDATE_CREATE<br/>test on the group"]
+    register_create --> end_a@{ shape: notch-pent, label: "End of loop A" }
+    update_create -- no --> end_a
+    skip -- yes --> end_a
+    update -- no --> end_a
+    end_a --> finish([End])
 ```
 
-### UPDATE test attempt loop (perform_update_test)
+The schemes in this document use the symbols of ISO 5807:1985. A parallelogram is data, a rectangle with a wavy bottom is a file that gets written, a rectangle is a process, a rectangle with double sides is a process described elsewhere, a rhombus is a decision, and a rectangle with cut top corners starts or ends a loop.
+
+### UPDATE test attempt loop
+
+The first step is drawn in [Collect references](create_tests.md#collect-references).
 
 ```mermaid
 flowchart TD
-    A["perform_update_test"] --> B["normalized_data<br/>initiate_references_keeper"]
-    B --> C{"teardown_candidates<br/>of the type?"}
-    C -- yes --> C1["ids = all of them"]
-    C -- no --> C2{"scratch resource_ids<br/>of the type?"}
-    C2 -- no --> S1["skip Can't find ID of resource TYPE for UPDATE"]
-    C2 -- yes --> C3["ids = first 10"]
-    C1 --> D{"bodies of the type<br/>in resource_body_list?"}
-    C3 --> D
-    D -- no --> S2["skip No TYPE resource provided for update test"]
-    D -- yes --> E["entries = every id x every body<br/>attempt = 1..n per id<br/>update_resource_by_references, id set"]
-    E --> F{"next entry?"}
-    F -- no --> X["fail Resource version was not updated<br/>or status was not 200."]
-    F -- yes --> G["fhir_update<br/>PUT TYPE/id"]
-    G --> P1{"1. status == 200?"}
-    P1 -- no --> R
-    P1 -- yes --> P2{"2. versionId.to_i greater than<br/>previous versionId?"}
-    P2 -- no --> R
-    P2 -- yes --> P3{"3. attempt > 1?"}
-    P3 -- no --> R
-    P3 -- yes --> P4{"4. same id as<br/>previous PUT?"}
-    P4 -- no --> R["remember id and<br/>versionId.to_i"]
-    P4 -- yes --> OK["pass, remaining PUTs not sent"]
-    R --> F
+    start([Start]) --> refs[["U1: Collect references<br/>ReferenceInitializer#initiate_references_keeper"]]
+    refs --> teardown{"U2: Teardown candidates<br/>of the type?"}
+    teardown -- yes --> all_ids["U2: Take the ids<br/>of all of them"]
+    teardown -- no --> known{"U2: Resource ids<br/>of the type?"}
+    known -- no --> skip_id(["Skip: Can't find ID of<br/>resource TYPE for UPDATE"])
+    known -- yes --> first_ids["U2: Take the first 10"]
+    all_ids --> loop_a@{ shape: notch-pent, label: "U3: Loop A, for each<br/>id, duplicates dropped" }
+    first_ids --> loop_a
+    loop_a --> bodies["U3: Take the demodata<br/>bodies of the type"]
+    bodies --> any_body{"U3: Any<br/>body?"}
+    any_body -- no --> skip_body(["Skip: No TYPE resource<br/>provided for update test"])
+    any_body -- yes --> loop_b@{ shape: notch-pent, label: "U3: Loop B, for each body" }
+    loop_b --> rewrite["U3: Rewrite the reference paths with<br/>ids from the keeper, set the id"]
+    rewrite --> entry["U3: Add an entry: the id, the body<br/>and its position for the id"]
+    entry --> end_b@{ shape: notch-pent, label: "End of loop B" }
+    end_b --> end_a@{ shape: notch-pent, label: "End of loop A" }
+    end_a --> loop_c@{ shape: notch-pent, label: "U4: Loop C, for each entry" }
+    loop_c --> put["U4: PUT [base]/TYPE/id"]
+    put --> passes{"U4: Status 200, a higher versionId,<br/>not the first body for the id,<br/>same id as the previous PUT?"}
+    passes -- yes --> pass([Pass])
+    passes -- no --> remember["U4: Remember the id<br/>and the versionId"]
+    remember --> end_c@{ shape: notch-pent, label: "End of loop C" }
+    end_c --> fail_version(["Fail: Resource version was not updated<br/>or status was not 200."])
+    refs -- host name not found --> fail_tcp(["Fail: Failed to open TCP connection<br/>to HOST:PORT (REASON)"])
+    put -- host name not found --> fail_tcp
+    refs -- connection refused<br/>or other error --> error([Error])
+    put -- connection refused<br/>or other error --> error
+    rewrite -- FHIRPath service fails --> error
 ```
 
-### UPDATE_CREATE test sequence (perform_update_new_test)
+### UPDATE_CREATE test flow
+
+The first step is drawn in [Collect references](create_tests.md#collect-references).
 
 ```mermaid
-sequenceDiagram
-    participant T as Generated UPDATE_CREATE test
-    participant K as ReferencesKeeper
-    participant S as FHIR server
-    participant SC as scratch
-
-    T->>K: get_or_create_instance(url)
-    alt keeper empty
-        T->>S: GET metadata
-        S-->>T: CapabilityStatement
-        loop each searchable type in resource_types_to_search
-            T->>S: GET TYPE search
-            S-->>T: Bundle
-            T->>K: add_references_from_bundle
-        end
-        opt references_mapping_input present
-            T->>K: add_references_from_input
-        end
-    else keeper already holds references
-        T-->>T: early return, mapping ignored
-    end
-    T->>T: resource_payload_for_input,<br/>first body passing resources_to_create_filter
-    alt no body passes
-        T-->>T: skip No TYPE resource provided for update test
-    else body found
-        T->>K: references_for_resource_type per reference path
-        T->>T: update_resource_by_references
-        T->>T: id = SecureRandom.uuid
-        T->>S: PUT TYPE/UUID body
-        S-->>T: status and resource
-        alt status 201
-            T->>SC: register_teardown_candidate, teardown_candidates<br/>both skipped when the response has no body
-            T->>SC: register_resource_id, resource_ids
-        else any other status
-            T-->>T: fail Response status is STATUS. Expected 201, 200 or 204
-        end
-    end
+flowchart TD
+    start([Start]) --> refs[["N1: Collect references<br/>ReferenceInitializer#initiate_references_keeper"]]
+    refs --> pick["N2: Pick the first demodata body<br/>of the type that passes the filter"]
+    pick --> found{"N2: Body<br/>found?"}
+    found -- no --> skip(["Skip: No TYPE resource<br/>provided for update test"])
+    found -- yes --> rewrite["N3: Rewrite the reference paths<br/>with ids from the keeper"]
+    rewrite --> new_id["N4: Set the id to<br/>a new random UUID"]
+    new_id --> put["N4: PUT [base]/TYPE/UUID"]
+    put --> status{"N4: Status<br/>is 201?"}
+    status -- no --> fail_status(["Fail: Response status is STATUS.<br/>Expected 201, 200 or<br/>204"])
+    status -- yes --> has_body{"N5: Response<br/>has a body?"}
+    has_body -- yes --> store["N5: Add the resource to the teardown<br/>candidates and its id to the resource ids"]
+    has_body -- no --> pass([Pass])
+    store --> pass
+    refs -- host name not found --> fail_tcp(["Fail: Failed to open TCP connection<br/>to HOST:PORT (REASON)"])
+    put -- host name not found --> fail_tcp
+    refs -- connection refused<br/>or other error --> error([Error])
+    put -- connection refused<br/>or other error --> error
+    pick -- FHIRPath service fails --> error
+    rewrite -- FHIRPath service fails --> error
 ```
 
 ### Data the tests read and write
 
-```mermaid
-flowchart LR
-    subgraph DEMO["demodata.yml, suite folder"]
-        D1["resource_body_list<br/>TYPE to list of bodies"]
-        D2["resource_types_to_search<br/>types to search for reference ids"]
-        D3["resource_ids<br/>TYPE to list of ids"]
-    end
-    subgraph META["metadata.yml, group folder"]
-        M1["profile_url"]
-        M2["references<br/>path, profiles, resource_types"]
-    end
-    subgraph CONF["generator config, baked in at generation"]
-        C1["resources_to_create_filter"]
-    end
-    subgraph IN["test inputs, UPDATE_CREATE only"]
-        I1["references_mapping_input<br/>JSON array of TYPE/id"]
-    end
-    subgraph SCR["scratch, shared by the tests of a run"]
-        S1["teardown_candidates"]
-        S2["resource_ids<br/>seeded from demodata.yml,<br/>also filled by CREATE, read, search"]
-    end
+The UPDATE test of a group runs before its UPDATE_CREATE test, so the diagram shows them in that order.
 
-    D3 --> S2
-    D2 --> R["initiate_references_keeper"]
-    I1 --> R
-    S1 --> L["available_resource_id_list"]
-    S2 --> L
-    D1 --> PA["resource_payload_arr_for_input<br/>UPDATE, every body"]
-    M1 --> PA
-    D1 --> PN["resource_payload_for_input<br/>UPDATE_CREATE, first body"]
-    M1 --> PN
-    C1 --> PN
-    R --> U["update_resource_by_references"]
-    M2 --> U
-    PA --> U
-    PN --> U
-    L --> FU["fhir_update PUT TYPE/id<br/>UPDATE"]
-    U --> FU
-    U --> FN["fhir_update PUT TYPE/UUID<br/>UPDATE_CREATE"]
-    FN --> REG["register_teardown_candidate<br/>register_resource_id"]
-    REG --> S1
-    REG --> S2
+```mermaid
+flowchart TD
+    start([Start]) --> refs_update[["U1: Collect references<br/>ReferenceInitializer#initiate_references_keeper"]]
+    search_types[/"resource_types_to_search<br/>demodata.yml"/] --> refs_update
+    refs_update --> keeper[/"TYPE to list of ids<br/>keeper, one per server URL"/]
+    refs_update --> ids["U2: Pick the ids"]
+    teardown[/"teardown_candidates<br/>scratch, from earlier tests"/] --> ids
+    resource_ids[/"resource_ids<br/>scratch, from demodata.yml"/] --> ids
+    ids --> build["U3: Build the bodies"]
+    bodies[/"resource_body_list<br/>scratch, from demodata.yml"/] --> build
+    profile[/"profile_url<br/>metadata.yml"/] --> build
+    keeper --> build
+    references[/"references<br/>metadata.yml"/] --> build
+    build --> send_update["U4: Send and check"]
+    send_update --> refs_create[["N1: Collect references<br/>ReferenceInitializer#initiate_references_keeper"]]
+    search_types --> refs_create
+    mapping[/"references_mapping_input<br/>test input"/] --> refs_create
+    refs_create --> keeper
+    refs_create --> pick["N2: Pick a body"]
+    bodies --> pick
+    profile --> pick
+    filter[/"resources_to_create_filter<br/>config, baked into the test"/] --> pick
+    pick --> rewrite["N3: Rewrite references"]
+    keeper --> rewrite
+    references --> rewrite
+    rewrite --> send_create["N4: Send and check"]
+    send_create --> register["N5: Register the<br/>created resource"]
+    register --> stored[/"teardown_candidates, resource_ids<br/>scratch"/]
+    register --> finish([End])
 ```
