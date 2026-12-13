@@ -53,7 +53,7 @@ end
 A PATCH test checks that a FHIR server applies a FHIRPath Patch to an existing resource through the patch interaction (`PATCH [base]/RESOURCE_TYPE/id` with a Parameters body). The work is split in two:
 
 - Generation (this gem, once per IG). Generator#generate_patch_tests calls PatchTestGenerator.generate, which writes one Inferno test file per group whose CapabilityStatement entry declares the patch interaction. The file goes to BASE_OUTPUT_DIR/PROFILE_IDENTIFIER/, for example patient/patient_fhir_path_json_patch_test.rb, where BASE_OUTPUT_DIR is RESULT_FOLDER/IG_VERSION. It holds a class such as PatientFHIRPathJSONPatchTest that inherits from Inferno::Test and includes InfernoSuiteGenerator::PatchTest. The test is also appended to the group's GroupMetadata#tests list, with the id IG_TEST_ID_PREFIX_VERSION_PROFILE_IDENTIFIER_fhirpath_json_patch_test.
-- Runtime (Inferno, every test run). The generated class calls PatchTest#perform_fhirpath_patch_json_test. It takes FHIRPath Patch Parameters bodies for the test's resource type (from demodata.yml or the extra_bundle suite input), pairs them with ids of resources that exist on the server, and sends them as PATCH requests until one returns 200 or 204. Then assert_patch_status checks the status of the last request. The response body and its versionId are not checked. Nothing is written to scratch.
+- Runtime (Inferno, every test run). The generated class calls PatchTest#perform_fhirpath_patch_json_test. It takes FHIRPath Patch Parameters bodies for the test's resource type (from demodata.yml or the extra_bundle suite input), pairs them with ids of resources that exist on the server, and sends them as PATCH requests until one returns 200 or 204. Then assert_patch_status checks the status of the last request. The response body and its versionId are not checked. No resource is registered in scratch.
 
 The generated file carries no patch body. It only carries the resource type, the executor name and, for some groups, a SNAKE_RESOURCE_TYPE_ids input, for example medication_request_ids.
 
@@ -303,7 +303,7 @@ The SNAKE_RESOURCE_TYPE_ids input (Step G4) is not read.
 For each pair:
 
 1. store_request_and_refresh_token(fhir_client(:default), nil, []) refreshes the access token if needed and stores the returned FHIR::ClientReply as an outgoing request.
-2. tcp_exception_handler turns a Faraday::ConnectionFailed or SocketError whose message contains "Failed to open TCP" into an assertion failure. Other errors are re-raised.
+2. tcp_exception_handler turns a Faraday::ConnectionFailed or SocketError whose message contains "Failed to open TCP" into an assertion failure. fhir_client raises a SocketError when the host name cannot be resolved, so that case fails. Any other error, a refused connection (Errno::ECONNREFUSED) included, is not turned into a failure and ends the test in error.
 3. headers = fhir_client.fhir_headers, then Content-Type and Accept are set to application/fhir+json. fhir_headers builds a new hash each time, and this one is not passed on.
 4. body = parameters_resource_hash.to_json, a String.
 5. fhir_client.partial_update(fhir_class_from_resource_type(resource_type), resource_id, body).
@@ -345,7 +345,7 @@ Inferno shows an error as "Error: MESSAGE" with the line that raised it.
 | skip | Can't create resource from provided data: MESSAGE | extra_bundle is not valid JSON (Step R1a). | Correct the JSON. |
 | skip | Can't find ID of resource RESOURCE_TYPE for UPDATE | No earlier test registered a resource of the type, and demodata.yml has no ids for it (Step R3). The message says UPDATE because both tests share the method. | Run the type's CREATE test first, or add an example of the type to the IG and generate again. |
 | fail | Response status is STATUS. Expected 200 or 204 | No id and body pair succeeded. STATUS belongs to the last request (Step R6). | Read each request in the request log. |
-| fail | A message that contains "Failed to open TCP" | The server cannot be reached (Step R5). | Check the server URL. |
+| fail | A message that contains "Failed to open TCP" | The host name of the server cannot be resolved (Step R5). A refused connection ends the test in error instead. | Check the server URL. |
 
 The test passes when some request returns 200 or 204.
 
@@ -395,132 +395,115 @@ Known limits:
 
 ### Generation flow
 
+Step G3 is drawn in [Render patch.rb.erb](#render-patchrberb).
+
 ```mermaid
 flowchart TD
-    A["Generator#generate"] --> A1["extract_demodata<br/>add_patch_body_list"]
-    A1 -- "unsupported operation or<br/>no Parameters resource" --> E2["StandardError or NoMethodError<br/>generation stops"]
-    A1 --> B["generate_patch_tests"]
-    B --> C["PatchTestGenerator.generate<br/>ig_metadata, base_output_dir, ig_resources"]
-    C --> D{"next group in<br/>ig_metadata.groups?"}
-    D -- no --> Z["return groups array<br/>ignored by caller"]
-    D -- yes --> E{"exclude_resource?<br/>skip_generation or skip"}
-    E -- yes --> D
-    E -- no --> F{"patch interaction<br/>in group.interactions?"}
-    F -- no --> D
-    F -- yes --> G{"next type in<br/>PATCH_TEST_TYPES?"}
-    G -- no --> D
-    G -- yes --> H["PatchTestGenerator.new<br/>config = Registry.get"]
-    H --> I["ERB render patch.rb.erb"]
-    I --> J["current_test_data<br/>builds all four entries"]
-    J --> K["transaction Bundles from ig_resources"]
-    K --> L{"PATCH Parameters entry<br/>for resource_type?"}
-    L -- no --> N["patchset and parameters_resource = nil"]
-    L -- "entry without request<br/>or resource" --> E1["NoMethodError<br/>generation stops"]
-    L -- yes --> N2["patchset_data and to_hash"]
-    N --> O{"test_type known?"}
-    N2 --> O
-    O -- no --> E3["raise Unknown patch option"]
-    O -- yes --> P{"needs_ids_input?<br/>no SHALL create"}
-    P -- yes --> P1["declare SNAKE_RESOURCE_TYPE_ids input<br/>default constants patch_ids"]
-    P -- no --> Q
-    P1 --> Q["test_id and class_name"]
-    Q --> R["FileUtils.mkdir_p + File.write"]
-    R --> S["group_metadata.add_test<br/>kind patch"]
-    S --> G
-
-    Z --> Y["GroupMetadata#tests and files on disk"]
-    Y --> X0["generate_questionnaire_usage<br/>if questionnaire_usage_tracing"]
-    X0 --> X1["generate_groups<br/>test from and require_relative"]
-    X1 --> X3["generate_suites<br/>extra_bundle input"]
-    Y --> X2["Inferno runtime<br/>perform_fhirpath_patch_json_test"]
+    start([Start]) --> loop_a@{ shape: notch-pent, label: "G2: Loop A, for each<br/>group in the IG" }
+    loop_a --> skip{"G2: Config skips<br/>the group?"}
+    skip -- no --> patch{"G2: Group declares<br/>the patch interaction?"}
+    patch -- yes --> render[["G3: Render patch.rb.erb<br/>for FHIRPath JSON, the only type"]]
+    render --> file@{ shape: doc, label: "G5: Test file, written<br/>over any old one" }
+    render -- raises --> stops([Generation stops])
+    file --> register["G5: Register the test<br/>on the group"]
+    register --> end_a@{ shape: notch-pent, label: "End of loop A" }
+    skip -- yes --> end_a
+    patch -- no --> end_a
+    end_a --> finish([End])
 ```
 
-### Runtime sequence
+The schemes in this document use the symbols of ISO 5807:1985. A parallelogram is data, a rectangle with a wavy bottom is a file that gets written, a rectangle is a process, a rectangle with double sides is a process described elsewhere, a rhombus is a decision, and a rectangle with cut top corners starts or ends a loop.
+
+### Render patch.rb.erb
+
+Steps G3 and G4 in full.
 
 ```mermaid
-sequenceDiagram
-    participant T as Generated PatchTest
-    participant SC as scratch and inputs
-    participant D as demodata.yml
-    participant C as FHIR client
-    participant S as FHIR server
+flowchart TD
+    start([Start]) --> bundles["G3: Take the transaction<br/>Bundles of the IG"]
+    bundles --> loop_a@{ shape: notch-pent, label: "G3: Loop A, for each<br/>entry of those Bundles" }
+    loop_a --> complete{"G3: Entry has a request<br/>and a resource?"}
+    complete -- no --> stops([Generation stops])
+    complete -- yes --> match{"G3: PATCH entry for the type<br/>with a Parameters resource?"}
+    match -- no --> end_a@{ shape: notch-pent, label: "End of loop A" }
+    match -- yes --> convert["G3: Convert its first parameter<br/>to a JSON Patch operation"]
+    convert --> supported{"G3: Operation type<br/>supported?"}
+    supported -- no --> stops
+    supported -- yes --> keep["G3: Keep its Parameters<br/>resource as a hash"]
+    end_a --> none["G3: No Parameters and<br/>no JSON Patch operation"]
+    keep --> build["G3: Build the data of all four types:<br/>XML, JSON, FHIRPath XML, FHIRPath JSON"]
+    none --> build
+    build --> known{"G3: Test type is<br/>one of the four?"}
+    known -- no --> stops
+    known -- yes --> take["G3: Take the title text, id part<br/>and executor of the test type"]
+    take --> needs{"G4: Group has no SHALL<br/>create interaction?"}
+    needs -- yes --> input["G4: Declare the TYPE_ids input,<br/>default from the constants"]
+    needs -- no --> finish([End])
+    input --> finish
+```
 
-    T->>SC: extra_bundle
-    alt extra_bundle is nil
-        T->>D: patch_body_list
-    else extra_bundle set
-        T->>T: parse_fhir_resource, get_patch_body_list
-    end
-    T->>SC: scratch patch_body_list
-    T->>T: FHIRPATHPatchJson bodies for resource_type, reversed
-    alt no bodies
-        T-->>T: skip No TYPE data provided for patch test
-    else bodies found
-        T->>SC: teardown_candidates of resource_type
-        alt teardown ids found
-            SC-->>T: all teardown ids
-        else none
-            T->>D: resource_ids via scratch
-            D-->>T: first 10 ids, or skip
-        end
-        loop each id and body pair, at most 10 bodies
-            T->>C: partial_update with JSON string
-            alt fhir_client 6.2.0
-                C-->>T: NoMethodError, test error
-            else request sent
-                C->>S: PATCH TYPE/id
-                S-->>C: status
-                C-->>T: ClientReply stored
-                opt status 200 or 204
-                    T->>T: break
-                end
-            end
-        end
-        T->>T: assert_patch_status on last response
-    end
+### Runtime flow
+
+```mermaid
+flowchart TD
+    start([Start]) --> given{"R1: extra_bundle<br/>input given?"}
+    given -- no --> demo["R1: Take the body list<br/>from demodata.yml"]
+    given -- yes --> parsed{"R1a: Input is valid<br/>JSON or XML?"}
+    parsed -- no --> skip_parse(["Skip: Can't create resource<br/>from provided data: MESSAGE"])
+    parsed -- yes --> bundle{"R1a: Input is<br/>a Bundle?"}
+    bundle -- no --> error([Error])
+    bundle -- yes --> requests{"R1a: Every entry<br/>has a request?"}
+    requests -- no --> error
+    requests -- yes --> loop_a@{ shape: notch-pent, label: "R1a: Loop A, for each<br/>PATCH entry" }
+    loop_a --> same{"R1a: Entry is for<br/>the test's type?"}
+    same -- no --> error
+    same -- yes --> op{"R1a: First operation<br/>type supported?"}
+    op -- no --> error
+    op -- yes --> add["R1a: Add the body<br/>to the list"]
+    add --> end_a@{ shape: notch-pent, label: "End of loop A" }
+    end_a --> scratch["R1: Use the body list already in scratch,<br/>else keep this one there"]
+    demo --> scratch
+    scratch --> has{"R1: The type is<br/>in the list?"}
+    has -- no --> error
+    has -- yes --> take["R1: Take the type's bodies,<br/>last one first"]
+    take --> any{"R2: Any body?"}
+    any -- no --> skip_body(["Skip: No TYPE data<br/>provided for patch test"])
+    any -- yes --> ten["R2: Keep the first ten bodies"]
+    ten --> teardown{"R3: Earlier tests left<br/>resources of the type?"}
+    teardown -- yes --> all_ids["R3: Take all their ids"]
+    teardown -- no --> demo_ids["R3: Take the first ten<br/>resource ids of the type"]
+    demo_ids --> any_id{"R3: Any id?"}
+    any_id -- no --> skip_id(["Skip: Can't find ID of<br/>resource TYPE for UPDATE"])
+    any_id -- yes --> pair["R4: Pair each distinct id<br/>with each body, id by id"]
+    all_ids --> pair
+    pair --> loop_b@{ shape: notch-pent, label: "R5: Loop B, for each pair" }
+    loop_b --> request["R5: PATCH [base]/TYPE/id"]
+    request --> ok{"R5: Status is<br/>200 or 204?"}
+    ok -- no --> end_b@{ shape: notch-pent, label: "End of loop B" }
+    ok -- yes --> last{"R6: Last status is<br/>200 or 204?"}
+    end_b --> last
+    last -- yes --> pass([Pass])
+    last -- no --> fail_status(["Fail: Response status is STATUS.<br/>Expected 200 or 204"])
+    request -- with fhir_client 6.2.0,<br/>before the request is sent --> error
+    request -- host name not found --> fail_tcp(["Fail: Failed to open TCP connection<br/>to HOST:PORT (REASON)"])
+    request -- connection refused<br/>or other error --> error
 ```
 
 ### Data the test reads
 
 ```mermaid
-flowchart LR
-    subgraph IG["IG package"]
-        B1["example Bundles<br/>PATCH entries with Parameters"]
-        R1["example resources"]
-    end
-    subgraph DEMO["demodata.yml, suite folder"]
-        D1["patch_body_list<br/>FHIRPATHPatchJson and JSONPatch, per TYPE"]
-        D2["resource_ids<br/>TYPE to list of ids"]
-    end
-    subgraph META["ig_metadata, written to metadata.yml"]
-        M1["group interactions<br/>patch, create SHALL"]
-    end
-    subgraph CONF["generator config, baked in at generation"]
-        C1["skip_generation or skip"]
-        C2["constants patch_ids.TYPE"]
-        C3["questionnaire_usage_tracing"]
-    end
-    subgraph IN["test inputs"]
-        I1["extra_bundle<br/>transaction Bundle"]
-        I2["SNAKE_RESOURCE_TYPE_ids input"]
-    end
-    subgraph SCR["scratch"]
-        S1["teardown_candidates<br/>from earlier tests"]
-    end
-
-    B1 -- "add_patch_body_list" --> D1
-    R1 -- "add_resource_ids" --> D2
-    C1 --> G["PatchTestGenerator<br/>skip_generate?"]
-    M1 --> G
-    M1 -- "needs_ids_input?" --> I2
-    C2 -- "default" --> I2
-    C3 --> GD["group file description"]
-    D1 --> P["patch_body_list"]
-    I1 -- "replaces demodata" --> P
-    P --> L["first 10 bodies"]
-    S1 --> A["available_resource_id_list"]
-    D2 --> A
-    L --> X["fhir_fhirpath_patch_json"]
-    A --> X
-    I2 -. "never read" .-> X
+flowchart TD
+    start([Start]) --> load["R1: Load the patch bodies"]
+    demo_bodies[/"patch_body_list<br/>demodata.yml"/] --> load
+    bundle_input[/"extra_bundle<br/>test input"/] --> load
+    load --> body_list[/"patch_body_list<br/>scratch, first list of the run"/]
+    load --> ten["R2: Keep at most ten bodies"]
+    body_list --> ten
+    ten --> ids["R3: Collect resource ids"]
+    teardown[/"teardown_candidates<br/>scratch, from earlier tests"/] --> ids
+    resource_ids[/"resource_ids<br/>scratch, from demodata.yml"/] --> ids
+    ids --> pair["R4: Pair ids with bodies"]
+    pair --> send["R5: Send PATCH requests"]
+    send --> check["R6: Check the last status"]
+    check --> finish([End])
 ```
