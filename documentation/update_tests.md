@@ -331,7 +331,7 @@ flowchart TD
 
 ### Data the tests read and write
 
-The UPDATE test of a group runs before its UPDATE_CREATE test, so the diagram shows them in that order.
+The generator adds a group's UPDATE test before its UPDATE_CREATE test, so the diagram shows them in that order.
 
 ```mermaid
 flowchart TD
