@@ -205,6 +205,11 @@ The keeper is one ReferencesKeeper per server URL. Its references hash maps a re
 
 ReferencesKeeper#references_for_resource_type returns the list reversed, so ids added last (the user's mapping) are used first.
 
+A connection failure on `GET [base]/metadata` or `GET [base]/TYPE` ends the test. Inferno's tcp_exception_handler turns only a SocketError or Faraday::ConnectionFailed whose message contains "Failed to open TCP" into an assertion failure:
+
+- The host name in the server URL cannot be resolved: the test fails with "Failed to open TCP connection to HOST:PORT (REASON)".
+- The connection is refused (Errno::ECONNREFUSED: the server is down or the port is wrong), or any other connection error: the error is not rescued and the test ends in error. For a refused connection the message is "Error: Failed to open TCP connection to HOST:PORT (Connection refused ...)".
+
 #### Step R2: Pick a body (BasicTest#resource_payload_for_input)
 
 1. BasicTest#resource_body_by_resource_type(resource_type) takes resource_body_list[RESOURCE_TYPE] from scratch, which starts as demodata.resource_body_list.
@@ -233,7 +238,7 @@ ReferencesKeeper#references_for_resource_type returns the list reversed, so ids 
 
 #### Step R5: Send and check (CreateTest#send_create_and_register)
 
-1. fhir_create(resource) posts the body. From this call on, `resource` in the helpers below is Inferno's response resource, not the body that was sent.
+1. fhir_create(resource) posts the body. From this call on, `resource` in the helpers below is Inferno's response resource, not the body that was sent. A connection failure ends the test as in [Step R1](#step-r1-collect-references-referenceinitializerinitiate_references_keeper): a host name that cannot be resolved fails it, a refused connection or any other connection error ends it in error.
 2. assert_response_status(201) (EXPECTED_CREATE_STATUS). Any other status fails the test.
 3. assert_resource_type(resource_type). The response body must be the same resource type.
 4. CreateTest#ensure_id_present asserts the response resource has an id, failing with "Expected server to return an id for created TYPE."
@@ -248,6 +253,8 @@ The test passes when all of the above hold.
 |--------|---------|-------|-----|
 | skip | No TYPE resource provided for create test | demodata.yml has no body of the type, or resources_to_create_filter rejects them all. With no body at all, the warning "No TYPE resources appear to be available." is logged too. | Add an example of the type to the IG package, or correct the [filter](#resources_to_create_filter), then generate again. |
 | fail | Unexpected response status: expected 201, but received STATUS | The server rejected the body, or answered a create with another status. | Read the response in the request log. If a value is refused, set it with [create_resource_overrides](#create_resource_overrides). If a reference does not exist on the server and Step R3 does not rewrite its path, override it too, for example `"medicationReference.reference": "Medication/EXISTING_ID"` with an id from your server. Pair that override with a filter such as `MedicationStatement.medication.ofType(Reference)`, because the override adds medicationReference to every body. |
+| fail | Failed to open TCP connection to HOST:PORT (REASON) | The host name in the server URL cannot be resolved (Steps R1 and R5). | Check the server URL. |
+| error | Error: Failed to open TCP connection to HOST:PORT (Connection refused ...) | The server refused the connection: it is not running or the port is wrong (Steps R1 and R5). Any other connection error also ends the test in error. | Start the server, or correct the port in the server URL. |
 | fail | Unexpected resource type: expected TYPE, but received OTHER_TYPE | The response body is another resource, for example an OperationOutcome. | Fix the server: the create response must hold the created resource. |
 | fail | Expected server to return an id for created TYPE. | The response resource has no id. | Fix the server: the create response must hold the new resource with its id. |
 | error | Error: unexpected token ... or Error: unexpected character ... (the text of a JSON::ParserError) | references_mapping_input is not valid JSON. | Enter a JSON array of strings, for example `["Patient/patient_id1", "Medication/medication_id1"]`, and restart the Inferno process. Without the restart the corrected value is ignored if the server search found any ids. |

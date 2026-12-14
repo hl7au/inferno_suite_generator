@@ -153,7 +153,7 @@ UpdateTest#perform_update_test ([update_test.rb:27-57](../lib/inferno_suite_gene
 
 ##### Step U1: Collect references (ReferenceInitializer#initiate_references_keeper)
 
-normalized_data calls initiate_references_keeper (update_test.rb:77), the same code as CREATE [Step R1](create_tests.md#step-r1-collect-references-referenceinitializerinitiate_references_keeper). This test declares no references_mapping_input, so the keeper holds only ids from the server search or ids an earlier test put there.
+normalized_data calls initiate_references_keeper (update_test.rb:77), the same code as CREATE [Step R1](create_tests.md#step-r1-collect-references-referenceinitializerinitiate_references_keeper), with the same connection failures: a host name that cannot be resolved fails the test, a refused connection or any other connection error ends it in error. This test declares no references_mapping_input, so the keeper holds only ids from the server search or ids an earlier test put there.
 
 ##### Step U2: Pick the ids (BasicTest#available_resource_id_list)
 
@@ -178,7 +178,7 @@ The list holds every body for every id: with 3 ids and 2 bodies it has 6 entries
 
 For each entry, in list order (update_test.rb:31-54):
 
-1. fhir_update(body, id) sends `PUT [base]/TYPE/id`.
+1. fhir_update(body, id) sends `PUT [base]/TYPE/id`. A connection failure ends the test at once, as in CREATE [Step R1](create_tests.md#step-r1-collect-references-referenceinitializerinitiate_references_keeper): a host name that cannot be resolved fails it with "Failed to open TCP connection to HOST:PORT (REASON)", a refused connection or any other connection error ends it in error.
 2. The entry passes when all four conditions hold:
    1. The status is 200 (EXPECTED_UPDATE_STATUS, update_test.rb:40). 201 and 204 do not count.
    2. The response has a meta.versionId, and its integer value (to_i) is greater than the versionId remembered from the previous PUT. A non-numeric versionId counts as 0.
@@ -201,7 +201,7 @@ UpdateTest#perform_update_new_test ([update_test.rb:59-67](../lib/inferno_suite_
 
 ##### Step N1: Collect references (ReferenceInitializer#initiate_references_keeper)
 
-initiate_references_keeper (update_test.rb:72) is the same code as CREATE [Step R1](create_tests.md#step-r1-collect-references-referenceinitializerinitiate_references_keeper). This test declares references_mapping_input when the group has references, so the user's mapping is added as for a CREATE test. The UPDATE test of the same group runs first on the same keeper. If it already found any reference on the server, the early return in [Step R1](create_tests.md#step-r1-collect-references-referenceinitializerinitiate_references_keeper) skips this step, and the mapping is ignored.
+initiate_references_keeper (update_test.rb:72) is the same code as CREATE [Step R1](create_tests.md#step-r1-collect-references-referenceinitializerinitiate_references_keeper), with the same connection failures: a host name that cannot be resolved fails the test, a refused connection or any other connection error ends it in error. This test declares references_mapping_input when the group has references, so the user's mapping is added as for a CREATE test. The UPDATE test of the same group runs first on the same keeper. If it already found any reference on the server, the early return in [Step R1](create_tests.md#step-r1-collect-references-referenceinitializerinitiate_references_keeper) skips this step, and the mapping is ignored.
 
 ##### Step N2: Pick a body (BasicTest#resource_payload_for_input)
 
@@ -214,7 +214,7 @@ update_resource_by_references (update_test.rb:73) is the same code as CREATE [St
 ##### Step N4: Send and check (fhir_update)
 
 1. The body's id is set to SecureRandom.uuid, a new random id (update_test.rb:61-62).
-2. fhir_update(body, id) sends `PUT [base]/TYPE/UUID` (update_test.rb:63).
+2. fhir_update(body, id) sends `PUT [base]/TYPE/UUID` (update_test.rb:63). A connection failure ends the test as in Step U4: a host name that cannot be resolved fails it, a refused connection or any other connection error ends it in error.
 3. UpdateTest#assert_update_new_success (update_test.rb:113-117) asserts status 201 (EXPECTED_UPDATE_NEW_STATUS). Any other status, 200 included, fails the test with UpdateTest#error_message: "Response status is STATUS. Expected 201, 200 or", a newline and indentation, then "204" (update_test.rb:123-126).
 
 Unlike CREATE Step R5, the test checks neither the resource type nor the id of the response resource.
