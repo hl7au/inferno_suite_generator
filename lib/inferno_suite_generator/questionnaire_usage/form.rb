@@ -48,6 +48,8 @@ module InfernoSuiteGenerator
     # One questionnaire, as a Hash.
     class Form
       VARIABLE_URL = "http://hl7.org/fhir/StructureDefinition/variable"
+      POPULATION_CONTEXT_URL = "http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-itemPopulationContext"
+      NAMING_URLS = [VARIABLE_URL, POPULATION_CONTEXT_URL].freeze
       ASSEMBLE_CONTEXT_URL = "http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-assembleContext"
       FHIRPATH = "text/fhirpath"
       QUERY = "application/x-fhir-query"
@@ -152,9 +154,10 @@ module InfernoSuiteGenerator
       end
 
       def variables_on(node, language)
-        extensions(node, VARIABLE_URL).filter_map { |extension| extension["valueExpression"] }
-                                      .select { |value| value["language"] == language }
-                                      .map { |value| [value["name"], value["expression"].to_s] }
+        list(node["extension"]).select { |extension| NAMING_URLS.include?(extension["url"]) }
+                               .filter_map { |extension| extension["valueExpression"] }
+                               .select { |value| value["language"] == language }
+                               .map { |value| [value["name"], value["expression"].to_s] }
       end
 
       def descendants(node)

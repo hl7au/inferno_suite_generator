@@ -40,6 +40,10 @@ module InfernoSuiteGenerator
         "valueExpression" => { "name" => name, "language" => language, "expression" => expression } }
     end
 
+    def population_context(name, fhirpath)
+      expression("itemPopulationContext", fhirpath).tap { |extension| extension["valueExpression"]["name"] = name }
+    end
+
     def query(name, text)
       variable(name, text, "application/x-fhir-query")
     end
@@ -78,11 +82,21 @@ module InfernoSuiteGenerator
     end
 
     def descriptions(forms, groups, resources: [])
-      ig_resources = Generator::IGResources.new
-      [*Array.wrap(forms).map { |form| FHIR::Questionnaire.new(form) }, *resources].each do |resource|
-        ig_resources.add(resource)
+      QuestionnaireUsage.descriptions(ig_resources: ig_resources(forms, resources), groups:)
+    end
+
+    def item_reads(forms, groups, resources: [])
+      QuestionnaireUsage.sources(ig_resources: ig_resources(forms, resources), groups:).flat_map do |source|
+        source.item_uses.map { |use| [source.groups.map(&:resource), use.link_id, use.reads] }
       end
-      QuestionnaireUsage.descriptions(ig_resources:, groups:)
+    end
+
+    def ig_resources(forms, resources)
+      Generator::IGResources.new.tap do |ig_resources|
+        [*Array.wrap(forms).map { |form| FHIR::Questionnaire.new(form) }, *resources].each do |resource|
+          ig_resources.add(resource)
+        end
+      end
     end
 
     def section(form, group, kind = nil, **)
@@ -261,6 +275,17 @@ module InfernoSuiteGenerator
             - Request: Patient/{{%patient.id}}
             - **Date of birth**: pre-fills the answer; reads birthDate (not checked)
       MARKDOWN
+    end
+
+    def test_an_item_reads_the_resource_its_population_context_names
+      form = questionnaire(
+        extension: [query("Condition", "Condition?patient={{%patient.id}}")],
+        item: [item("diagnoses", "Diagnoses", population_context("ConditionRepeat", "%Condition.entry.resource"),
+                    children: [reading("code", "Condition", "%ConditionRepeat.code")])]
+      )
+      group = group("condition", "Condition", { search: { search_names: %w[patient] } })
+
+      assert_includes item_reads(form, [group]), [["Condition"], "code", ["code"]]
     end
 
     def test_a_compartment_search_also_searches_by_its_compartment
