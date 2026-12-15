@@ -92,6 +92,18 @@ module InfernoSuiteGenerator
       end
     end
 
+    def test_nothing_registered_leaves_group_tests_untouched
+      read_test = { id: "example_observation_read_test", file_name: "example_observation_read_test.rb" }
+      untested = build_group_metadata(name: "untested", tests: nil)
+      delayed = build_group_metadata(resource: "Observation", tests: [read_test])
+      generator = build_generator([untested, delayed], nil)
+
+      with_config_keeper { generator.generate_patch_tests }
+
+      refute untested.to_hash.key?(:tests)
+      assert_equal [read_test], delayed.tests
+    end
+
     private
 
     def in_kit(group:, ig_resources: nil, test_type: "patch")
@@ -102,7 +114,7 @@ module InfernoSuiteGenerator
           register = [{ "path_to_generator" => "generator.rb", "generator_class" => class_name,
                         "path_to_template" => "template.rb.erb", "test_type" => test_type }]
           with_config_keeper({ "configs" => { "generic" => { "register_generators" => register } } }) do
-            yield build_generator(group, ig_resources), load_fake(class_name)
+            yield build_generator([group], ig_resources), load_fake(class_name)
           end
         end
       end
@@ -113,9 +125,9 @@ module InfernoSuiteGenerator
       Object.const_get(class_name).tap { |fake| fake.test_id ||= "example_custom_test" }
     end
 
-    def build_generator(group, ig_resources)
+    def build_generator(groups, ig_resources)
       Generator.new(nil).tap do |generator|
-        generator.ig_metadata = build_ig_metadata(groups: [group])
+        generator.ig_metadata = build_ig_metadata(groups:)
         generator.ig_resources = ig_resources
       end
     end
