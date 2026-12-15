@@ -10,25 +10,7 @@ module InfernoSuiteGenerator
   class GeneratorPatchStepCustomGeneratorsTest < Minitest::Test
     include GeneratorFixtures
 
-    FAKE_GENERATOR_SOURCE = <<~RUBY
-      class %<class_name>s
-        class << self
-          attr_accessor :calls, :test_id, :error
-
-          def generate(ig_metadata, base_output_dir, template_path, ig_resources = nil)
-            raise error if error
-
-            (self.calls ||= []) << { ig_metadata:, base_output_dir:, template_path:, ig_resources: }
-            ig_metadata.groups.each do |group|
-              directory = File.join(base_output_dir, InfernoSuiteGenerator::Generator::Naming.snake_case_for_profile(group))
-              FileUtils.mkdir_p(directory)
-              File.write(File.join(directory, "\#{test_id}.rb"), "")
-              group.add_test(id: test_id, file_name: "\#{test_id}.rb")
-            end
-          end
-        end
-      end
-    RUBY
+    FAKE_GENERATOR_PATH = File.expand_path("fixtures/fake_custom_generator.rb", __dir__)
 
     def test_registered_generator_receives_ig_resources_and_group_metadata
       group = build_group_metadata
@@ -105,9 +87,7 @@ module InfernoSuiteGenerator
     end
 
     def test_config_schema_accepts_the_patch_step
-      register = [{ "path_to_generator" => "generator.rb", "generator_class" => "Example",
-                    "path_to_template" => "template.rb.erb", "test_type" => "patch" }]
-      config = default_config.merge("configs" => { "generic" => { "register_generators" => register } })
+      config = default_config.merge(registering("Example", "patch"))
 
       Dir.mktmpdir do |dir|
         path = File.join(dir, "config.json")
@@ -120,22 +100,24 @@ module InfernoSuiteGenerator
     private
 
     def in_kit(group:, ig_resources: nil, test_type: "patch")
-      class_name = "FakePatchStepGenerator#{name.gsub(/\W/, "")}"
       Dir.mktmpdir do |dir|
         Dir.chdir(dir) do
-          File.write("generator.rb", format(FAKE_GENERATOR_SOURCE, class_name:))
-          register = [{ "path_to_generator" => "generator.rb", "generator_class" => class_name,
-                        "path_to_template" => "template.rb.erb", "test_type" => test_type }]
-          with_config_keeper({ "configs" => { "generic" => { "register_generators" => register } } }) do
-            yield build_generator([group], ig_resources), load_fake(class_name)
+          with_config_keeper(registering("FakeCustomGenerator", test_type)) do
+            yield build_generator([group], ig_resources), load_fake
           end
         end
       end
     end
 
-    def load_fake(class_name)
-      require File.expand_path("generator.rb")
-      Object.const_get(class_name).tap { |fake| fake.test_id ||= "example_custom_test" }
+    def registering(class_name, test_type)
+      register = [{ "path_to_generator" => FAKE_GENERATOR_PATH, "generator_class" => class_name,
+                    "path_to_template" => "template.rb.erb", "test_type" => test_type }]
+      { "configs" => { "generic" => { "register_generators" => register } } }
+    end
+
+    def load_fake
+      require FAKE_GENERATOR_PATH
+      FakeCustomGenerator.tap(&:reset)
     end
 
     def build_generator(groups, ig_resources)
