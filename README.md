@@ -184,10 +184,23 @@ These constants can be referred to from profile/resource configs, allowing you t
     - `path_to_generator`
     - `generator_class`
     - `path_to_template`
-    - `test_type` (e.g. `"search"`)
+    - `test_type`: the step the generator runs at, after the built-in generators of that step: `"validation"`, `"read"`, `"search"` or `"patch"`. See [Custom generators](#custom-generators)
 - **`questionnaire_usage_tracing`**: Set to `true` to trace which SDC questionnaires in the IG use each profile, and add a "Used in questionnaires" section to the tests that make the same requests and to the group. Off by default. See [Questionnaire usage tracing](documentation/questionnaire_usage_tracing.md)
 
 When the IG has **no CapabilityStatement** (e.g. AU PS, IPS), groups are built automatically from every profile `StructureDefinition` found in the loaded IG resources (`kind = "resource"` and `derivation = "constraint"`), grouped by resource type. This is only consulted when `ig_resources.cs_resources` is empty — IGs that publish a CapabilityStatement are unaffected, and no config is needed to opt in. Because there's no CapabilityStatement to source them from, groups built this way have no interactions, operations, or searches — only must‑support elements, mandatory elements, terminology bindings, and references. If the IG has neither a CapabilityStatement nor any profile StructureDefinitions, no groups are generated and a warning is logged.
+
+### Custom generators
+
+Each entry in `register_generators` names a Ruby file, a class in it and an ERB template, with paths relative to the current directory. The generator requires the file and calls the class's `generate` method at the step that `test_type` names:
+
+| `test_type` | Runs after | Called as | If it raises |
+|---|---|---|---|
+| `validation`, `read`, `search` | the built-in tests of that type | `generate(ig_metadata, base_output_dir, template_path)` | the error is printed and generation goes on |
+| `patch` | the patch tests, the last built-in tests | `generate(ig_metadata, base_output_dir, template_path, ig_resources)` | generation stops with the error |
+
+`ig_resources` is the loaded IG package, an `InfernoSuiteGenerator::Generator::IGResources`.
+
+To add a test to a group, a generator writes the test file into the group's folder and calls `group_metadata.add_test(id:, file_name:)`. A test added by a `patch` generator is listed after all of the group's built-in tests.
 
 ### Configs – profiles section
 

@@ -104,6 +104,19 @@ module InfernoSuiteGenerator
       assert_equal [read_test], delayed.tests
     end
 
+    def test_config_schema_accepts_the_patch_step
+      register = [{ "path_to_generator" => "generator.rb", "generator_class" => "Example",
+                    "path_to_template" => "template.rb.erb", "test_type" => "patch" }]
+      config = default_config.merge("configs" => { "generic" => { "register_generators" => register } })
+
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "config.json")
+        File.write(path, JSON.generate(config))
+
+        assert_empty ConfigValidator.validate([path])
+      end
+    end
+
     private
 
     def in_kit(group:, ig_resources: nil, test_type: "patch")

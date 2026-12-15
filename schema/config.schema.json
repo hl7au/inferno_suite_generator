@@ -386,7 +386,7 @@
         },
         "generator_class": {
           "title": "Generator class",
-          "description": "Fully qualified class name. The generator calls its generate(ig_metadata, base_output_dir, template_path) class method.",
+          "description": "Fully qualified class name. The generator calls its generate(ig_metadata, base_output_dir, template_path) class method, with ig_resources as a fourth argument at the patch step.",
           "type": "string",
           "examples": ["InfernoSuiteGenerator::Generator::SpecialIdentifierSearchTestGenerator"]
         },
@@ -398,9 +398,9 @@
         },
         "test_type": {
           "title": "Test type",
-          "description": "Built-in generators the custom one runs after.",
+          "description": "Built-in generators the custom one runs after. A patch generator also gets ig_resources as a fourth argument, and its errors stop the generation; errors at the other steps are printed and skipped.",
           "type": "string",
-          "enum": ["validation", "read", "search"]
+          "enum": ["validation", "read", "search", "patch"]
         }
       }
     },
