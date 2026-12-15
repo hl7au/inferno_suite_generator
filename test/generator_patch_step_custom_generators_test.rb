@@ -13,9 +13,11 @@ module InfernoSuiteGenerator
     FAKE_GENERATOR_SOURCE = <<~RUBY
       class %<class_name>s
         class << self
-          attr_accessor :calls, :test_id
+          attr_accessor :calls, :test_id, :error
 
-          def generate(ig_metadata, base_output_dir, template_path, ig_resources)
+          def generate(ig_metadata, base_output_dir, template_path, ig_resources = nil)
+            raise error if error
+
             (self.calls ||= []) << { ig_metadata:, base_output_dir:, template_path:, ig_resources: }
             ig_metadata.groups.each do |group|
               directory = File.join(base_output_dir, InfernoSuiteGenerator::Generator::Naming.snake_case_for_profile(group))
@@ -71,15 +73,34 @@ module InfernoSuiteGenerator
       end
     end
 
+    def test_error_in_a_patch_step_generator_stops_generation
+      in_kit(group: build_group_metadata) do |generator, fake|
+        fake.error = "catalogue is broken"
+
+        error = assert_raises(RuntimeError) { generator.generate_patch_tests }
+        assert_equal "catalogue is broken", error.message
+      end
+    end
+
+    def test_error_in_a_read_step_generator_is_only_logged
+      in_kit(group: build_group_metadata, test_type: "read") do |generator, fake|
+        fake.error = "catalogue is broken"
+
+        assert_output(/Error loading custom generator: catalogue is broken/) do
+          generator.generate_custom_tests_with_type("read")
+        end
+      end
+    end
+
     private
 
-    def in_kit(group:, ig_resources: nil)
+    def in_kit(group:, ig_resources: nil, test_type: "patch")
       class_name = "FakePatchStepGenerator#{name.gsub(/\W/, "")}"
       Dir.mktmpdir do |dir|
         Dir.chdir(dir) do
           File.write("generator.rb", format(FAKE_GENERATOR_SOURCE, class_name:))
           register = [{ "path_to_generator" => "generator.rb", "generator_class" => class_name,
-                        "path_to_template" => "template.rb.erb", "test_type" => "patch" }]
+                        "path_to_template" => "template.rb.erb", "test_type" => test_type }]
           with_config_keeper({ "configs" => { "generic" => { "register_generators" => register } } }) do
             yield build_generator(group, ig_resources), load_fake(class_name)
           end
