@@ -111,17 +111,17 @@ module InfernoSuiteGenerator
       generate_custom_tests_with_type("search")
     end
 
-    def generate_custom_tests_with_type(test_type)
+    def generate_custom_tests_with_type(test_type, *extra_args)
       custom_generators = Registry.get(:config_keeper).custom_generators.select do |generator_config|
         generator_config["test_type"] == test_type
       end
 
       custom_generators.each do |generator_config|
-        use_custom_generator(generator_config)
+        use_custom_generator(generator_config, *extra_args)
       end
     end
 
-    def use_custom_generator(generator_config)
+    def use_custom_generator(generator_config, *extra_args)
       generator_path = generator_config["path_to_generator"]
       generator_class = generator_config["generator_class"]
       template_path = generator_config["path_to_template"]
@@ -135,7 +135,7 @@ module InfernoSuiteGenerator
         generator_class = Object.const_get(generator_class)
 
         puts "Loading custom generator: #{generator_class}"
-        generator_class.generate(ig_metadata, base_output_dir, absolute_template_path)
+        generator_class.generate(ig_metadata, base_output_dir, absolute_template_path, *extra_args)
       rescue StandardError => e
         puts "Error loading custom generator: #{e.message}"
         puts e.backtrace.join("\n")
@@ -172,6 +172,7 @@ module InfernoSuiteGenerator
 
     def generate_patch_tests
       PatchTestGenerator.generate(ig_metadata, base_output_dir, ig_resources)
+      keeping_own_tests_first { generate_custom_tests_with_type("patch", ig_resources) }
     end
 
     def generate_questionnaire_usage
@@ -215,6 +216,19 @@ module InfernoSuiteGenerator
 
       file_content << "\n#{string_to_add}"
       File.write(file_path, file_content)
+    end
+
+    private
+
+    # GroupMetadata#add_test puts read tests of delayed groups first, which would put a
+    # custom test ahead of the group's own tests.
+    def keeping_own_tests_first
+      own_tests = ig_metadata.groups.to_h { |group| [group, group.tests.to_a.dup] }
+      yield
+      own_tests.each do |group, tests|
+        added = group.tests.to_a - tests
+        group.tests = tests + added if added.any?
+      end
     end
   end
 end
