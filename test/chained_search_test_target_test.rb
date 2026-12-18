@@ -39,6 +39,26 @@ module InfernoSuiteGenerator
       def fetch_all_bundled_resources = []
     end
 
+    # A host for a test inside a group: it also has the group's own scratch, keyed by patient id,
+    # and records assertions instead of raising them.
+    class GroupChainHost < ChainHost
+      attr_reader :assertions
+
+      def initialize(scratch, group_scratch)
+        super(scratch)
+        @group_scratch = group_scratch
+        @assertions = []
+      end
+
+      def scratch_resources = @group_scratch
+
+      def resource_type = "Composition"
+
+      def assert(passed, message)
+        @assertions << [passed, message]
+      end
+    end
+
     # Stand-ins for the FHIR models: the code under test only reads resourceType and the
     # identifier's system and value.
     Identifier = Struct.new(:system, :value)
@@ -114,6 +134,64 @@ module InfernoSuiteGenerator
       assert_empty host.searches, "no request should be made when there is nothing to search on"
       assert_match(/No Practitioner resource/, host.skipped_with)
       assert_match(/Nothing was requested from the server/, host.skipped_with)
+    end
+
+    def composition = Resource.new("Composition", [])
+
+    def run_patient_chain(host, patient_ids)
+      catch(:skipped) do
+        host.run_chain_search_test_clean("patient:Patient.identifier", patient_ids,
+                                         host.scratch[:patient_resources], ["subject"], nil)
+      end
+    end
+
+    # The AU Core 3.0.0-preview1 DVA case: the only patient with the identifier has no
+    # Compositions, so a correct server returns nothing for it.
+    def test_patient_chain_skips_when_no_candidate_patient_has_group_resources
+      host = GroupChainHost.new(
+        { patient_resources: { "irvine" => [patient] } },
+        { all: [composition], "banks" => [composition] }
+      )
+
+      run_patient_chain(host, %w[irvine banks])
+
+      assert_empty host.searches, "no request should be made for a patient the group found nothing for"
+      assert_empty host.assertions
+      assert_match(/irvine/, host.skipped_with)
+      assert_match(/had Composition resources in this group's earlier searches/, host.skipped_with)
+    end
+
+    def test_patient_chain_searches_a_candidate_whose_patient_has_group_resources
+      host = GroupChainHost.new(
+        { patient_resources: { "irvine" => [patient], "banks" => [patient] } },
+        { all: [composition], "banks" => [composition] }
+      )
+
+      run_patient_chain(host, %w[irvine banks])
+
+      assert_nil host.skipped_with
+      assert_equal 1, host.searches.size, "only the patient with Compositions should be searched for"
+    end
+
+    # A test run on its own has an empty group scratch, so nothing is known to filter on.
+    def test_patient_chain_tries_every_candidate_when_group_resources_are_unknown
+      host = GroupChainHost.new(
+        { patient_resources: { "irvine" => [patient], "banks" => [patient] } },
+        {}
+      )
+
+      run_patient_chain(host, %w[irvine banks])
+
+      assert_nil host.skipped_with
+      assert_equal 2, host.searches.size
+    end
+
+    def test_non_patient_chain_is_not_filtered_by_group_resources
+      host = GroupChainHost.new({}, { all: [composition] })
+
+      candidates = [{ patient_id: "pat-1", identifier: IDENTIFIER }]
+
+      assert_equal candidates, host.candidates_with_group_resources(candidates, "Practitioner")
     end
   end
 end

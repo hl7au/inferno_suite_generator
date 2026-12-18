@@ -62,6 +62,33 @@ module InfernoSuiteGenerator
       chain_target_scratch_keys(chain_target).filter_map { |key| scratch[key] }.first
     end
 
+    # Patient ids this test's group found resources for in its earlier searches, read from the
+    # group's own scratch (keyed by patient id, beside the :all and :contained totals). nil when
+    # that is unknown: the test has no group scratch, or none of the group's searches ran (a
+    # single test run on its own), in which case every candidate is still tried.
+    def patients_with_group_resources
+      return nil unless respond_to?(:scratch_resources)
+
+      patient_ids = scratch_resources.filter_map do |key, resources|
+        key if key.is_a?(String) && resources.present?
+      end
+      patient_ids.empty? ? nil : patient_ids
+    end
+
+    # A chain onto Patient can only return this group's resources for a patient that has some.
+    # Searching by the identifier of a patient the group found nothing for is bound to come back
+    # empty, and an empty result from a correct server is not a failure. Keep the candidates
+    # whose patient the group has resources for; when the group's resources are unknown, keep
+    # them all.
+    def candidates_with_group_resources(candidates, chain_target)
+      return candidates unless chain_target == "Patient"
+
+      with_resources = patients_with_group_resources
+      return candidates if with_resources.nil?
+
+      candidates.select { |candidate| with_resources.include?(candidate[:patient_id]) }
+    end
+
     def run_chain_search_test
       chain_target = extract_target_resource_from_chained_search_parameter(search_param_names[0])
 
@@ -115,6 +142,15 @@ module InfernoSuiteGenerator
         skip "No #{chain_target} resource with a usable identifier was available to build the " \
              "#{search_param} search. Nothing was requested from the server."
       end
+
+      candidates = candidates_with_group_resources(identifiers_to_test.compact, chain_target)
+      if candidates.empty?
+        patients = identifiers_to_test.compact.map { |candidate| candidate[:patient_id] }.uniq.join(", ")
+        skip "None of the patients with a usable #{chain_target} identifier (#{patients}) had " \
+             "#{resource_type} resources in this group's earlier searches, so a #{search_param} " \
+             "search by their identifier could not return one. Nothing was requested from the server."
+      end
+      identifiers_to_test = candidates
 
       identifiers_to_test.each do |identifier_to_test|
         next if identifier_to_test.nil?
